@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MissDesk · Admissions</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5ef;color:#173b33;font:16px/1.55 system-ui,sans-serif}header,main,footer{width:min(1110px,94%);margin:auto}header,form,.row{display:flex;align-items:center;gap:12px}header{height:84px;justify-content:space-between}b{font-size:22px;letter-spacing:-1px}i{display:inline-grid;place-items:center;background:#c7ed86;border-radius:12px;width:40px;height:40px;font:italic 29px Georgia}small,footer{font-size:13px;color:#516c64}main{display:grid;grid-template-columns:1.85fr 1fr;gap:20px}article,section{background:white;border:1px solid #e0e5dc;border-radius:24px;padding:25px}article{display:flex;flex-direction:column;height:clamp(575px,78vh,840px)}section{margin-bottom:16px}h1,h2{font:normal 34px/1.17 Georgia;margin:10px 0}h2{font-size:25px}p{margin:10px 0}#log{flex:1;overflow:auto;padding-right:5px}.bubble{padding:13px 16px;border-radius:17px;background:#eef3ed;white-space:pre-line;margin:14px 0;max-width:88%;width:fit-content}.user{margin-left:auto;background:#164d40;color:white}input,button,select{font:inherit;color:inherit;border:1px solid #ccd8d1;border-radius:13px;background:white;padding:11px 14px}input{flex:1;min-width:0}button,select{cursor:pointer}button:hover{background:#e6f7cd;color:#183831}button:disabled{opacity:.55;cursor:default}.go{background:#17493c;color:white}#ideas button{font-size:13px;padding:7px 11px;margin:4px 5px 10px 0}#choices{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}#choices button{font-size:14px}aside section:first-child{background:#123f35;color:white;border:none;position:relative;overflow:hidden}aside section:first-child small{color:#ccf699}svg{display:block;width:100%;margin:20px 0 -25px}#trace{font-size:14px;line-height:2}#visits p{padding:12px;background:#23594c;border-radius:10px}footer{margin:14px auto} @media(max-width:760px){main{display:block}article{padding:16px;height:72svh;min-height:510px;margin-bottom:15px}header{height:70px}h1{font-size:27px}header small{display:none}form{gap:5px}#ideas button{font-size:12px}}
+</style>
+<header><div class="row"><i>M</i><b>MissDesk</b><small>Graduate admissions</small></div><label>Student <select id="person"><option>Chandu</option><option>Maya</option><option>Alex</option></select></label></header>
+<main><article><small>ADMISSIONS ASSISTANT</small><h1>Let’s find a time to talk.</h1><div id="log" role="log"></div>
+<div id="choices"></div><div id="ideas"><button>Monday afternoon?</button><button>How about morning?</button><button>What did I book?</button></div>
+<form><input id="msg" maxlength="350" required aria-label="Message" placeholder="Ask about an appointment…"><button class="go">Send ↑</button></form></article>
+<aside><section><small>YOUR CALENDAR</small><h2>Upcoming visits</h2><div id="visits"></div>
+<svg viewBox="0 0 320 87" aria-hidden="true"><circle cx="245" cy="51" r="40" fill="#c7ed86"/><path fill="#357a65" d="M0 81Q80 3 205 65T320 22V87H0Z"/><path fill="#88b999" d="M0 65L88 49 210 83 300 46 320 47V87H0Z"/><path fill="#f4f0d8" d="M65 87V48H54L138 11 222 48H210V87H198V51H183V87H170V51H154V87H141V51H126V87H114V51H99V87H86V51H77V87Z"/><circle cx="138" cy="32" r="7" fill="#123f35"/></svg></section>
+<section><small>LAST REQUEST</small><h2>Agent activity</h2><div id="trace">Send a message to see which tools run.</div><small id="usage"></small></section>
+<section><strong>Office hours</strong><p>Monday – Friday · Central time</p><small>30-minute visits over the next two weeks. Offers expire in 10 minutes.</small></section></aside></main>
+<footer>Local classroom demo · Llama 3.2 · Visits stay on this computer. No university calendar or emails are affected.</footer>
+<script>
+const $=id=>document.getElementById(id),student=()=>$('person').value
+function add(id,text,cls='',tag='div'){let e=document.createElement(tag);e.textContent=text;e.className=cls;$(id).append(e);return e}
+function say(text,who=''){add('log',text,'bubble '+who);$('log').scrollTop=$('log').scrollHeight}
+async function refresh(){let s=student(),r=await fetch('/visits?student='+s),a=await r.json();if(student()!=s)return;$('visits').replaceChildren();for(let v of a)add('visits',v,'','p');if(!a.length)add('visits','No visits scheduled yet.')}
+function reset(){for(let k of ['log','choices','usage','trace'])$(k).replaceChildren();say('Hi '+student()+'! Which day works for your admissions visit? I can check mornings or afternoons.');refresh()}
+$('person').onchange=reset;reset()
+async function send(path,data){
+$('choices').replaceChildren();$('trace').textContent='Working…';$('usage').textContent=''
+document.querySelectorAll('button,select,input').forEach(e=>e.disabled=true)
+try{let r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,student:student()})}),a=await r.json()
+if(!r.ok)throw Error(a.detail||'Please try again.')
+say(a.reply);$('trace').replaceChildren();(a.trace||['Check approval','Save visit']).forEach((t,i)=>add('trace',(i+1)+'  ·  '+t.replaceAll('_',' ')))
+$('usage').textContent=(a.tokens||0)+' tokens'+(a.seconds?'  ·  '+a.seconds+' s':'')
+for(let o of a.offers||[])add('choices',o.label,'','button').onclick=()=>{if(confirm('Confirm '+o.label+' CT for '+student()+' on this local calendar?'))send('/confirm',{token:o.token})}
+await refresh()}catch(e){say(e.message);$('trace').textContent='Request interrupted'}finally{document.querySelectorAll('button,select,input').forEach(e=>e.disabled=false);$('msg').focus()}}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();let message=$('msg').value.trim();if(message){say(message,'user');$('msg').value='';send('/chat',{message})}}
+document.querySelectorAll('#ideas button').forEach(b=>b.onclick=()=>{$('msg').value=b.textContent;document.querySelector('form').requestSubmit()})
+</script></html>
