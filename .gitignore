@@ -11,6 +11,10 @@ __pycache__/
 *.db-*
 *.gguf
 *.log
+*.ics
+credentials.json
+token.json
+client_secret*.json
 .DS_Store
 .vscode/
 .idea/
