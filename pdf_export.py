@@ -195,6 +195,7 @@ def generate_conversation_pdf(
                     [
                         ("BACKGROUND", (0, 0), (-1, -1), bg),
                         ("BOX", (0, 0), (-1, -1), 0.5, BORDER),
+                        ("NOSPLIT", (0, 0), (-1, -1)),
                         ("TOPPADDING", (0, 0), (-1, -1), 6),
                         ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
                         ("LEFTPADDING", (0, 0), (-1, -1), 10),

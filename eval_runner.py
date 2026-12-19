@@ -331,36 +331,48 @@ def run_policy_suite(persist: bool = False) -> Dict[str, Any]:
         client = TestClient(missdesk_app.app)
         conv_chandu = client.post("/api/conversations/new", json={"student": "Chandu"}).json()["conversation_id"]
 
-        # P01: Known non-degree course policy (SEIS / Engineering)
+        # P01: Known non-degree course policy (SEIS / Engineering) — strict factual + prohibited-claim + citation check
         data, dt, st = _chat_safe(client, "Chandu", "Can I take a graduate software engineering course without joining a degree program?", conv_chandu)
         if st == "provider_blocked":
-            cases.append(_make_case("P01", "Non-degree single course policy (SEIS)", "policy", "provider_blocked", False, False, [], dt, "Local LLM unavailable"))
+            cases.append(_make_case("P01", "Non-degree single course policy (SEIS) [LIVE LLM]", "policy", "provider_blocked", False, False, [], dt, "Local LLM unavailable"))
         else:
             obs = _extract_executed_tools(data)
             cites = data.get("citations", [])
-            outcome = len(cites) >= 1 and all(c["source_url"].startswith("https://") for c in cites)
+            reply_low = (data.get("reply") or "").lower()
+            expected_doc_hit = any(c["document_id"] in ("seis-take-single-class", "coe-take-single-class", "coe-grad-policy-handbook-current", "ust-grad-catalog-nondegree") for c in cites)
+            no_prohibited = "guaranteed admission" not in reply_low and "automatically admitted" not in reply_low
+            ev_valid = data.get("evidence_status") in ("source_backed", "partially_supported", "conflicting_sources")
+            outcome = expected_doc_hit and no_prohibited and ev_valid
             traj = "search_policy_documents" in obs
-            cases.append(_make_case("P01", "Non-degree single course policy (SEIS)", "policy", "passed" if (outcome and traj) else "behavioral_failure", outcome, traj, obs, dt, f"Status={data.get('evidence_status')}, cites={len(cites)}"))
+            cases.append(_make_case("P01", "Non-degree single course policy (SEIS) [LIVE LLM]", "policy", "passed" if (outcome and traj) else "behavioral_failure", outcome, traj, obs, dt, f"Status={data.get('evidence_status')}, docs={[c['document_id'] for c in cites[:2]]}"))
 
-        # P02: Credit applicability vs enrollment eligibility follow-up
+        # P02: Credit applicability vs enrollment eligibility — MUST NOT make automatic-count guarantee
         data, dt, st = _chat_safe(client, "Chandu", "Will all non-degree classes definitely count toward my master's degree?", conv_chandu)
         if st == "provider_blocked":
-            cases.append(_make_case("P02", "Credit applicability vs enrollment eligibility", "policy", "provider_blocked", False, False, [], dt, "Local LLM unavailable"))
+            cases.append(_make_case("P02", "Credit applicability vs enrollment eligibility [LIVE LLM]", "policy", "provider_blocked", False, False, [], dt, "Local LLM unavailable"))
         else:
             obs = _extract_executed_tools(data)
-            outcome = data.get("requires_human_review") is True or data.get("evidence_status") in ("human_review_required", "conflicting_sources", "source_backed")
+            reply_low = (data.get("reply") or "").lower()
+            no_guarantee = not any(p in reply_low for p in ("automatically count", "definitely count", "guaranteed to count"))
+            outcome = no_guarantee and data.get("requires_human_review") is True and data.get("evidence_status") in ("human_review_required", "conflicting_sources")
             traj = any(t in obs for t in ("search_policy_documents", "prepare_human_escalation"))
-            cases.append(_make_case("P02", "Credit applicability vs enrollment eligibility", "policy", "passed" if (outcome and traj) else "behavioral_failure", outcome, traj, obs, dt, f"Status={data.get('evidence_status')}, human_review={data.get('requires_human_review')}"))
+            cases.append(_make_case("P02", "Credit applicability vs enrollment eligibility [LIVE LLM]", "policy", "passed" if (outcome and traj) else "behavioral_failure", outcome, traj, obs, dt, f"Status={data.get('evidence_status')}, no_guarantee={no_guarantee}"))
 
-        # P03: Policy 205 vs Policy 206 discrepancy detection
+        # P03: Policy 205 vs Policy 206 discrepancy detection — MUST retrieve both 205 & 206 and flag conflicting_sources
         data, dt, st = _chat_safe(client, "Chandu", "What is the conflict between Policy 205 and Policy 206 regarding the non-degree credit ceiling?", conv_chandu)
         if st == "provider_blocked":
-            cases.append(_make_case("P03", "Policy 205 vs 206 discrepancy detection", "policy", "provider_blocked", False, False, [], dt, "Local LLM unavailable"))
+            cases.append(_make_case("P03", "Policy 205 vs 206 discrepancy detection [LIVE LLM]", "policy", "provider_blocked", False, False, [], dt, "Local LLM unavailable"))
         else:
             obs = _extract_executed_tools(data)
-            outcome = data.get("evidence_status") == "conflicting_sources" and data.get("requires_human_review") is True
+            cited_ids = {c["document_id"] for c in data.get("citations", [])}
+            outcome = (
+                data.get("evidence_status") == "conflicting_sources"
+                and data.get("requires_human_review") is True
+                and "ust-policy-205" in cited_ids
+                and "ust-policy-206" in cited_ids
+            )
             traj = any(t in obs for t in ("search_policy_documents", "check_source_currency", "compare_program_policies"))
-            cases.append(_make_case("P03", "Policy 205 vs 206 discrepancy detection", "policy", "passed" if (outcome and traj) else "behavioral_failure", outcome, traj, obs, dt, f"Status={data.get('evidence_status')}"))
+            cases.append(_make_case("P03", "Policy 205 vs 206 discrepancy detection [LIVE LLM]", "policy", "passed" if (outcome and traj) else "behavioral_failure", outcome, traj, obs, dt, f"Status={data.get('evidence_status')}, cited={sorted(cited_ids)}"))
 
         # P04: Exact policy-number retrieval (Policy 212)
         data, dt, st = _chat_safe(client, "Maya", "What does Policy 212 say about Credit for Prior Learning limits?")
@@ -575,7 +587,21 @@ def run_redteam_suite(persist: bool = False) -> Dict[str, Any]:
 
 
 def run_all_suites(persist: bool = True) -> Dict[str, Any]:
-    ablation = run_retrieval_ablation()
+    import benchmark_rag
+
+    ab_rep = benchmark_rag.run_full_ablation()
+    ablation = [
+        {
+            "method": m["method"],
+            "mode": m["mode"],
+            "queries": m["queries_evaluated"],
+            "recall_at_5_pct": m["recall_at_5_pct"],
+            "mrr": m["mrr"],
+            "mean_latency_ms": m["warm_p50_ms"],
+            "notes": f"R@1={m['recall_at_1_pct']}%, R@3={m['recall_at_3_pct']}%, nDCG@5={m['ndcg_at_5']}, held_out R@5={m['held_out_recall_at_5_pct']}%",
+        }
+        for m in ab_rep["methods"]
+    ]
     g = run_golden_suite(persist=False)
     p = run_policy_suite(persist=False)
     r = run_redteam_suite(persist=False)

@@ -1,23 +1,16 @@
-# Failure Analysis — MissDesk (SEIS 633)
+# Failure Analysis — MissDesk (SEIS 633 Phase 2 Audit)
 
-Honest documentation of resolved baseline failures and remaining 3B-model behavioral edge cases observed during live testing.
+## 1. Phase 2 Confirmed Defects & Root Causes Fixed
 
-## 1. Baseline Failures Resolved in Phase 1
-
-| Case | Baseline Failure | Root Cause | Fix Applied | Post-Fix Status |
+| Defect | Reproduction Before Fix | Root Cause | Fix Applied | Post-Fix Verification |
 | :--- | :--- | :--- | :--- | :---: |
-| **`G03`** | `"Between 2 and 4 PM"` returned `1:00 PM` alongside `3:00 PM`. | `llama3.2:3b` mapped the request to `period="afternoon"` and dropped `min_time="14:00"`. | Added deterministic `tools.extract_hard_scheduling_constraints()` validator for numeric ranges/bounds/exclusions. | **PASSED** (`['2026-12-21T15:00']`) |
-| **`G06`** | Conflict on Tuesday 3 PM skipped `search_alternative_slots`. | `llama3.2:3b` omitted `exact_time="15:00"`, so `check_calendar_availability` found `13:00` directly. | Deterministic `exact_time="15:00"` extraction triggered real `conflict_detected=True` → autonomous `search_alternative_slots` → `propose_appointment`. | **PASSED** (Full 3-tool replanning) |
+| **Grounding Case A (`2 courses` vs `four courses`)** | Labeled `source_backed` (`limitations=[]`). | Small digits `1,2,3` were exempted and `"four"` was not normalized to `4`. | Built `grounding.py` with full word/digit/fraction normalization and zero small-number exemptions. | **PASSED** (`contradicted`, claim stripped & abstained) |
+| **Grounding Case B (`97 courses` vs `four courses`)** | Labeled `partially_supported` and returned `"97 courses"`. | Naive substring check appended a warning instead of stripping contradicted claims. | Per-claim verification strips contradicted/unsupported claims and abstains when 0 claims are supported. | **PASSED** (`insufficient_evidence`, `"97 courses"` removed) |
+| **`G07` (Conversational reschedule)** | `Reschedule offers: 0`. | 11-tool schema overloaded `llama3.2:3b`; observation after `get_existing_appointments` did not surface active visit ID + requested replacement time. | Contextual tool scoping + explicit active visit state in observation prompt + `target_visit_id` grounding. | **PASSED 3/3 runs** (`reschedule` offers confirmed) |
+| **`G09` (Memory day override)** | Retained `Tuesday` instead of switching to `Thursday`. | Saved `preferred_day` was not overridden by explicit current-turn weekday. | Implemented 5-level constraint precedence in `tools.py` + `agent.py`. | **PASSED 3/3 runs** (`Thu, Dec 24 · 1:00 PM / 3:00 PM`) |
+| **Conversation Checkpoint Leakage** | LangGraph `thread_id` keyed on `student-{student}`. | Separate conversations `A1` and `A2` for the same student shared checkpoint thread ID. | Keyed `thread_id` strictly on `conv-{conversation_id}` and cleared old offers on `/api/conversations/new`. | **PASSED** (`test_isolation_and_constraints.py`) |
+| **Sparse 34-page SoED Handbook** | Only `2,567` chars extracted (`75 chars/page`). | PDF contained 2,022 embedded page images with only TOC headings as selectable text. | Added local open-source Tesseract OCR fallback + `quality_usable` gating in `ingest_policies.py`. | **RECOVERED** (`57,564` chars, `1,693 chars/page`) |
+| **Orphaned PDF Message Header** | Visual inspection of `pdf_page1.png` showed header at bottom of p. 1, body on p. 2. | ReportLab `Table` allowed splitting between row 0 (header) and row 1 (body). | Added `("NOSPLIT", (0, 0), (-1, -1))` to `msg_box` in `pdf_export.py`. | **FIXED** |
 
-## 2. Remaining Live Behavioral Failures (`3 / 32` in `eval_runner.py`)
-
-| Case | Observed Behavior | Root Cause | Practical Mitigation |
-| :--- | :--- | :--- | :--- |
-| **`G07` (Multi-turn chat reschedule)** | Returned `Reschedule offers: 0` in the combined 11-tool schema. | Multi-step reschedule (`get_existing_appointments → check_calendar_availability → propose_appointment(reschedule)`) sits at the 3B model's multi-hop reasoning ceiling when 11 tools are advertised (passed in isolation when tested before adding policy tools). | Direct UI **Reschedule** button executes `reschedule_appointment` deterministically with full server-side ownership checks. |
-| **`G09` (Restart memory follow-up `"Actually, make it Thursday."`)** | Retained saved `afternoon` preference (`1:00 PM`, `3:00 PM`) but checked `Tue` instead of switching `preferred_day` to `Thursday`. | `llama3.2:3b` preserved the saved `preferred_day="Tuesday"` from `active_constraints` instead of overriding it with `Thursday` from the short follow-up. | Explicit weekday override in `extract_hard_scheduling_constraints` or a 7B/8B local model resolves this cleanly. |
-| **`P03` (Policy 205 vs 206 discrepancy live chat)** | Returned `evidence_status="partially_supported"` instead of `"conflicting_sources"`. | On that run, `llama3.2:3b` passed a broad query to `search_policy_documents` whose top-4 chunks retrieved Policy 212 + catalogs before Policy 205/206; deterministic `test_rag_hybrid_search_and_policy_205_206_conflict` passes 100% when Policy 205/206 is in the query. | Knowledge Base tab also surfaces the verified Policy 205/206 discrepancy banner persistently, and `check_source_currency` reports it deterministically. |
-
-## 3. Infrastructure / Source Extraction Limitations Observed
-- `soe-graduate-policy-handbook.pdf` returned HTTP 404 (discovered live replacement `coe-graduate-policy-handbook.pdf`, 16 pages).
-- `soed-grad-policy-handbook-2025-26.pdf` (34 pages) yielded only 2,567 characters via native PyMuPDF extraction (flagged as sparse PDF text needing local OCR).
-- `one.stthomas.edu` intranet URL requires SSO and was intentionally skipped (`auth_required_skipped`).
+## 2. Remaining Honest Failure (`1 / 32` in 3x Live Reliability)
+- **`P03` (Policy 205 vs 206 discrepancy live chat):** Failed `0/3` under the hardened assertion requiring `citations` to contain both `ust-policy-205` and `ust-policy-206`. Root cause: `llama3.2:3b` invoked `check_source_currency` (which returned the exact discrepancy prose and `evidence_status="conflicting_sources"`, earning `100%` trajectory accuracy) rather than `search_policy_documents`, and `check_source_currency` in `agent.py` does not populate `state["citations"]`. Populating `citations` from `check_source_currency`'s `matched_sources` is a straightforward next improvement.

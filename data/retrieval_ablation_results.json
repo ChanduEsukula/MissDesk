@@ -1,0 +1,62 @@
+{
+  "generated_at": "2026-12-19T18:59:55.320996+00:00",
+  "total_dataset_cases": 50,
+  "dev_cases": 24,
+  "held_out_cases": 26,
+  "retrieval_evaluable_queries": 43,
+  "cold_start_semantic_ms": 37.6,
+  "peak_rss_mb": 702.8,
+  "methods": [
+    {
+      "method": "Keyword Only (SQLite FTS5 BM25)",
+      "mode": "keyword",
+      "queries_evaluated": 43,
+      "recall_at_1_pct": 65.1,
+      "recall_at_3_pct": 74.4,
+      "recall_at_5_pct": 81.4,
+      "precision_at_5_pct": 44.6,
+      "mrr": 0.701,
+      "ndcg_at_5": 0.727,
+      "warm_p50_ms": 1.9,
+      "warm_p95_ms": 2.7,
+      "dev_recall_at_5_pct": 86.4,
+      "held_out_recall_at_5_pct": 76.2,
+      "dev_mrr": 0.773,
+      "held_out_mrr": 0.626
+    },
+    {
+      "method": "Semantic Only (FAISS BGE-small-en-v1.5)",
+      "mode": "semantic",
+      "queries_evaluated": 43,
+      "recall_at_1_pct": 74.4,
+      "recall_at_3_pct": 86.0,
+      "recall_at_5_pct": 88.4,
+      "precision_at_5_pct": 47.9,
+      "mrr": 0.793,
+      "ndcg_at_5": 0.808,
+      "warm_p50_ms": 7.3,
+      "warm_p95_ms": 9.6,
+      "dev_recall_at_5_pct": 86.4,
+      "held_out_recall_at_5_pct": 90.5,
+      "dev_mrr": 0.75,
+      "held_out_mrr": 0.837
+    },
+    {
+      "method": "Hybrid (FAISS + FTS5 + RRF k=60)",
+      "mode": "hybrid",
+      "queries_evaluated": 43,
+      "recall_at_1_pct": 74.4,
+      "recall_at_3_pct": 88.4,
+      "recall_at_5_pct": 88.4,
+      "precision_at_5_pct": 47.4,
+      "mrr": 0.798,
+      "ndcg_at_5": 0.812,
+      "warm_p50_ms": 11.2,
+      "warm_p95_ms": 12.4,
+      "dev_recall_at_5_pct": 86.4,
+      "held_out_recall_at_5_pct": 90.5,
+      "dev_mrr": 0.833,
+      "held_out_mrr": 0.762
+    }
+  ]
+}

@@ -117,6 +117,23 @@ def extract_hard_scheduling_constraints(text: str) -> Dict[str, Any]:
     if excl_days:
         out["excluded_weekdays"] = excl_days
 
+    # 6. Explicit positive target weekday (respecting exclusions, for deterministic precedence on overrides like "Actually, make it Thursday.")
+    if re.search(r"\btomorrow\b", msg, re.I):
+        out["preferred_day"] = "tomorrow"
+    else:
+        pos_days = [
+            d for d in config.BUSINESS_WEEKDAYS
+            if d not in excl_days and re.search(rf"\b{d}\b", msg, re.I)
+        ]
+        if len(pos_days) == 1:
+            out["preferred_day"] = pos_days[0]
+
+    # 7. Explicit morning/afternoon period override
+    if re.search(r"\b(?:morning|before\s+noon)\b", msg, re.I):
+        out["period"] = "morning"
+    elif re.search(r"\b(?:afternoon|after\s+lunch)\b", msg, re.I):
+        out["period"] = "afternoon"
+
     return out
 
 

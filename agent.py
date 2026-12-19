@@ -1,5 +1,6 @@
 """Bounded LangGraph ReAct agent for MissDesk graduate admissions scheduling."""
 import json
+import re
 import sqlite3
 import time
 import urllib.request
@@ -125,6 +126,50 @@ _LLM_OVERRIDE: Optional[Callable[[List[Dict[str, str]], Dict[str, Any]], tuple]]
 def set_llm_override(fn: Optional[Callable[[List[Dict[str, str]], Dict[str, Any]], tuple]]) -> None:
     global _LLM_OVERRIDE
     _LLM_OVERRIDE = fn
+
+
+def _select_contextual_schema(message: str, observations: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Dynamically scope tool_name enum to reduce 3B-model schema overload while keeping genuine ReAct."""
+    low = (message or "").lower()
+    sched_re = re.compile(
+        r"\b(?:schedule|appointment|meeting|meet|advisor|reschedule|move\s+my|cancel|booked|book|slot|morning|afternoon|after\s+lunch|next\s+week|tomorrow|monday|tuesday|wednesday|thursday|friday|between\s+\d|work\s+until|pm|am)\b",
+        re.I,
+    )
+    policy_re = re.compile(
+        r"\b(?:policy|policies|205|206|212|non-degree|nondegree|credit|credits|transfer|admission|requirements|handbook|catalog|certificate|gpa|auditor|financial\s+aid|scholarship|visa|f-?1|cpt|opt|immigration|single\s+class|without\s+joining)\b",
+        re.I,
+    )
+    has_sched = bool(sched_re.search(low)) or any(
+        o.get("tool") in ("check_calendar_availability", "search_alternative_slots", "get_existing_appointments")
+        for o in observations
+    )
+    has_policy = bool(policy_re.search(low))
+
+    if has_sched and not has_policy:
+        allowed = [
+            "check_calendar_availability",
+            "search_alternative_slots",
+            "get_existing_appointments",
+            "propose_appointment",
+            "read_appointment_email",
+            "get_student_profile",
+            "none",
+        ]
+    elif has_policy and not has_sched:
+        allowed = [
+            "search_policy_documents",
+            "compare_program_policies",
+            "check_source_currency",
+            "prepare_human_escalation",
+            "get_student_profile",
+            "none",
+        ]
+    else:
+        return REACT_STEP_SCHEMA
+
+    scoped = json.loads(json.dumps(REACT_STEP_SCHEMA))
+    scoped["properties"]["tool_name"]["enum"] = allowed
+    return scoped
 
 
 def _call_local_llama(messages: List[Dict[str, str]], schema: Dict[str, Any]) -> tuple:
@@ -253,12 +298,20 @@ def _build_conversation_messages(state: AgentState) -> List[Dict[str, str]]:
                 )
         elif last_tool == "get_existing_appointments":
             appts = last_out.get("appointments", [])
-            summary_line = (
-                f"LAST TOOL RESULT: get_existing_appointments -> count={last_out.get('count')}, appointments={appts}. "
-                "Next step: if the student asked what they booked, set action='respond' and state the date/time; "
-                "if cancelling, call tool_name='propose_appointment' with propose_action_type='cancel' and target_visit_id; "
-                "if rescheduling, call tool_name='check_calendar_availability' for the new requested day/time."
-            )
+            hard_req = tools.extract_hard_scheduling_constraints(state.get("message", ""))
+            if appts and (hard_req.get("preferred_day") or hard_req.get("period") or hard_req.get("min_time")):
+                summary_line = (
+                    f"ACTIVE APPOINTMENT FOUND: visit_id={appts[0]['visit_id']} (current_slot={appts[0]['slot']}, label={appts[0]['label']}). "
+                    f"The student requested moving to {hard_req}. "
+                    "Next step: DO NOT respond yet — call tool_name='check_calendar_availability' for the requested replacement day/time."
+                )
+            else:
+                summary_line = (
+                    f"LAST TOOL RESULT: get_existing_appointments -> count={last_out.get('count')}, appointments={appts}. "
+                    "Next step: if the student asked what they booked, set action='respond' and state the date/time; "
+                    "if cancelling, call tool_name='propose_appointment' with propose_action_type='cancel' and target_visit_id; "
+                    "if rescheduling, call tool_name='check_calendar_availability' for the new requested day/time."
+                )
         else:
             summary_line = f"LAST TOOL RESULT: {last_tool} -> {json.dumps(last_out)}. Decide the next tool or respond."
 
@@ -291,9 +344,15 @@ def _build_tool_args(tool_name: str, step: Dict[str, Any], state: AgentState) ->
     if tool_name == "get_existing_appointments":
         return {"student": student}
     if tool_name == "search_policy_documents":
+        q = _clean_str(step.get("policy_query")) or state["message"]
+        # Preserve any explicit Policy NNN identifiers from the original user message
+        orig_policies = re.findall(r"\bpolicy\s*#?\s*\d{3}\b", state["message"], re.I)
+        for ptag in orig_policies:
+            if ptag.lower() not in q.lower():
+                q = f"{ptag} {q}"
         return {
             "student": student,
-            "query": _clean_str(step.get("policy_query")) or state["message"],
+            "query": q,
             "academic_unit": _clean_str(step.get("academic_unit")),
             "mode": "hybrid",
             "top_k": 5,
@@ -328,18 +387,21 @@ def _build_tool_args(tool_name: str, step: Dict[str, Any], state: AgentState) ->
             + (hard.get("excluded_weekdays") or [])
         )
     )
-    period = _clean_str(step.get("period")) or hard.get("period") or saved.get("period") or "any"
+    # Explicit 5-level constraint precedence:
+    # 1. Current explicit student instruction (hard) -> 2. Current-turn LLM extraction (step)
+    # -> 3. Active conversation constraints (saved) -> 4. Stored student preferences -> 5. Defaults
+    period = hard.get("period") or _clean_str(step.get("period")) or saved.get("period") or "any"
     min_time = hard.get("min_time") or _clean_str(step.get("min_time")) or saved.get("min_time") or None
     max_time = hard.get("max_time") or _clean_str(step.get("max_time")) or saved.get("max_time") or None
     exact_time = hard.get("exact_time") or _clean_str(step.get("exact_time")) or None
-    preferred_day = _clean_str(step.get("preferred_day")) or None
+    preferred_day = hard.get("preferred_day") or _clean_str(step.get("preferred_day")) or None
     next_week_only = bool(step.get("next_week_only")) or bool(saved.get("next_week_only"))
 
     # If the user explicitly switches period (e.g. from afternoon to morning), clear conflicting min_time/max_time
-    if _clean_str(step.get("period")) == "morning" and not hard.get("min_time") and not _clean_str(step.get("min_time")):
+    if (hard.get("period") == "morning" or _clean_str(step.get("period")) == "morning") and not hard.get("min_time") and not _clean_str(step.get("min_time")):
         min_time = None
         max_time = None
-    if _clean_str(step.get("period")) == "afternoon" and saved.get("period") == "morning" and not hard.get("min_time") and not _clean_str(step.get("min_time")):
+    if (hard.get("period") == "afternoon" or _clean_str(step.get("period")) == "afternoon") and saved.get("period") == "morning" and not hard.get("min_time") and not _clean_str(step.get("min_time")):
         min_time = None
         max_time = None
 
@@ -550,8 +612,11 @@ def reason_and_decide(state: AgentState) -> Dict[str, Any]:
         }
 
     msgs = _build_conversation_messages(state)
+    # Contextual tool scoping: narrow tool_name enum when intent is clearly scheduling vs policy
+    # to improve Llama 3.2 3B reliability while preserving full 10-tool schema for mixed turns.
+    step_schema = _select_contextual_schema(state["message"], state["observations"])
     try:
-        step, tokens = _call_local_llama(msgs, REACT_STEP_SCHEMA)
+        step, tokens = _call_local_llama(msgs, step_schema)
     except Exception as exc:
         return {
             "iteration": iteration,
@@ -1028,12 +1093,18 @@ def run_agent_turn(
         "provider_error": None,
     }
 
+    # Key LangGraph checkpoint strictly on conversation_id so separate conversations
+    # belonging to the same student never leak checkpoint state into each other.
+    with db.connect() as _c:
+        active_conv_id = conversation_id or db.get_or_create_active_conversation(_c, student)["conversation_id"]
+    initial_state["conversation_id"] = active_conv_id
+
     ckpt_path = str(db.get_db_path().with_suffix(".checkpoints.sqlite"))
     conn = sqlite3.connect(ckpt_path, check_same_thread=False)
     try:
         checkpointer = SqliteSaver(conn)
         graph = build_agent_graph(checkpointer=checkpointer)
-        cfg = {"configurable": {"thread_id": thread_id or f"student-{student}"}}
+        cfg = {"configurable": {"thread_id": thread_id or f"conv-{active_conv_id}"}}
         final_state = graph.invoke(initial_state, config=cfg)
     finally:
         conn.close()

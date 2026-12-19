@@ -1,6 +1,6 @@
 # University of St. Thomas Official Policy Source Inventory
 
-**Generated:** 2026-12-19T17:37:22.300536+00:00  
+**Generated:** 2026-12-19T18:47:02.007321+00:00  
 **Institution:** University of St. Thomas (Minnesota)  
 **Discovery Index:** https://ust-graduate-nondegree-policy-explorer.resplendentmanatee12.chatgpt.site/  
 **Cataloged Sources:** 26 | **Downloaded & Extracted OK:** 24 | **Unavailable / Skipped:** 2 | **Total Pages Processed:** 563

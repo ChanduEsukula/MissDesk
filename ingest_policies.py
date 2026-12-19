@@ -9,7 +9,10 @@ import difflib
 import hashlib
 import json
 import re
+import shutil
 import ssl
+import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -438,6 +441,12 @@ def ingest_all() -> Dict[str, Any]:
             "sha256": None,
             "num_pages": 0,
             "char_count": 0,
+            "chars_per_page": 0.0,
+            "empty_page_count": 0,
+            "ocr_required_pages": 0,
+            "ocr_completed_pages": 0,
+            "quality_usable": False,
+            "extraction_warnings": [],
             "extraction_status": "pending",
             "version_status": "current_candidate",
             "superseded_status": src.get("superseded_status", "not_superseded"),
@@ -475,18 +484,67 @@ def ingest_all() -> Dict[str, Any]:
 
             if ext == "pdf":
                 pdf = pymupdf.open(fpath)
-                rec["num_pages"] = len(pdf)
-                sample_text = "\n".join(pdf[i].get_text("text") for i in range(min(3, len(pdf))))
-                total_chars = sum(len(p.get_text("text").strip()) for p in pdf)
+                num_pages = len(pdf)
+                rec["num_pages"] = num_pages
+                sample_text = "\n".join(pdf[i].get_text("text") for i in range(min(3, num_pages)))
+                page_char_counts = [len(p.get_text("text").strip()) for p in pdf]
+                total_chars = sum(page_char_counts)
+                empty_pages = sum(1 for c in page_char_counts if c < 40)
+                rec["empty_page_count"] = empty_pages
+
+                # Detect image-rendered / sparse PDFs and run local Tesseract OCR where needed & available
+                sparse_pages = [i for i, c in enumerate(page_char_counts) if c < 120 and len(pdf[i].get_images()) > 0]
+                rec["ocr_required_pages"] = len(sparse_pages)
+                ocr_done = 0
+                ocr_texts: Dict[int, str] = {}
+                if len(sparse_pages) >= max(3, int(num_pages * 0.4)) and shutil.which("tesseract"):
+                    with tempfile.TemporaryDirectory() as td:
+                        for pidx in sparse_pages:
+                            pix = pdf[pidx].get_pixmap(dpi=150)
+                            img_path = Path(td) / f"p{pidx}.png"
+                            pix.save(str(img_path))
+                            proc = subprocess.run(
+                                ["tesseract", str(img_path), "stdout", "--psm", "6"],
+                                capture_output=True,
+                                text=True,
+                                timeout=20,
+                            )
+                            if proc.returncode == 0 and len(proc.stdout.strip()) > page_char_counts[pidx]:
+                                ocr_texts[pidx + 1] = proc.stdout.strip()
+                                ocr_done += 1
+                    if ocr_texts:
+                        ocr_cache = POLICIES_DIR / f"{doc_id}.ocr.json"
+                        ocr_cache.write_text(json.dumps(ocr_texts), encoding="utf-8")
+                        total_chars = sum(
+                            len(ocr_texts.get(i + 1, "")) if (i + 1) in ocr_texts else page_char_counts[i]
+                            for i in range(num_pages)
+                        )
+                        empty_pages = sum(
+                            1
+                            for i in range(num_pages)
+                            if (len(ocr_texts.get(i + 1, "")) if (i + 1) in ocr_texts else page_char_counts[i]) < 40
+                        )
+                        rec["empty_page_count"] = empty_pages
+                        rec["extraction_warnings"].append(
+                            f"Image-based PDF detected: ran local Tesseract OCR on {ocr_done}/{len(sparse_pages)} sparse pages."
+                        )
+                rec["ocr_completed_pages"] = ocr_done
                 pdf.close()
+
                 rec["char_count"] = total_chars
+                rec["chars_per_page"] = round(total_chars / max(1, num_pages), 1)
                 pub, eff = _extract_dates_from_text(sample_text)
                 rec["publication_date"] = pub
                 rec["effective_date"] = eff
-                if total_chars < 100:
-                    rec["extraction_status"] = "scanned_or_empty_needs_ocr"
+                if total_chars < 150 or rec["chars_per_page"] < 150:
+                    rec["extraction_status"] = "low_quality_excluded"
+                    rec["quality_usable"] = False
+                    rec["extraction_warnings"].append(
+                        f"Excluded from source_backed claims: chars/page={rec['chars_per_page']} below threshold (150)."
+                    )
                 else:
                     rec["extraction_status"] = "ok"
+                    rec["quality_usable"] = True
             else:
                 soup = BeautifulSoup(raw.decode("utf-8", errors="replace"), "html.parser")
                 for tag in soup(["script", "style", "noscript", "nav", "footer"]):
@@ -494,10 +552,12 @@ def ingest_all() -> Dict[str, Any]:
                 text = soup.get_text("\n", strip=True)
                 rec["num_pages"] = 1
                 rec["char_count"] = len(text)
+                rec["chars_per_page"] = float(len(text))
                 pub, eff = _extract_dates_from_text(text[:3000])
                 rec["publication_date"] = pub
                 rec["effective_date"] = eff
                 rec["extraction_status"] = "ok" if len(text) >= 150 else "thin_html_content"
+                rec["quality_usable"] = len(text) >= 150
         except urllib.error.HTTPError as exc:
             rec["extraction_status"] = f"http_error_{exc.code}"
             rec["version_status"] = "unavailable"

@@ -25,6 +25,7 @@ from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field
 
 import config
+import grounding
 
 BASE_DIR = Path(__file__).resolve().parent
 POLICIES_DIR = BASE_DIR / "data" / "policies"
@@ -81,6 +82,7 @@ class GroundedPolicyAnswer(BaseModel):
     conditions: List[str] = Field(default_factory=list)
     exceptions: List[str] = Field(default_factory=list)
     citations: List[PolicyCitation] = Field(default_factory=list)
+    claims: List[grounding.EvidenceClaim] = Field(default_factory=list)
     limitations: List[str] = Field(default_factory=list)
     requires_human_review: bool = False
     suggested_next_action: Optional[str] = None
@@ -139,9 +141,14 @@ def extract_document_chunks(doc_meta: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     pages: List[Tuple[int, str]] = []
     if doc_meta["document_type"] == "pdf":
+        ocr_cache_path = POLICIES_DIR / f"{doc_meta['document_id']}.ocr.json"
+        ocr_pages: Dict[str, str] = (
+            json.loads(ocr_cache_path.read_text(encoding="utf-8")) if ocr_cache_path.exists() else {}
+        )
         pdf = pymupdf.open(fpath)
         for idx, page in enumerate(pdf, start=1):
-            lines = _clean_page_lines(page.get_text("text"))
+            raw_t = ocr_pages.get(str(idx)) or page.get_text("text")
+            lines = _clean_page_lines(raw_t)
             if lines:
                 pages.append((idx, "\n".join(lines)))
         pdf.close()
@@ -460,10 +467,10 @@ class PolicyRAGIndex:
     def _keyword_search(self, query: str, top_k: int = 20) -> List[Tuple[str, float]]:
         if not self.chunks_db.exists():
             return []
-        tokens = re.findall(r"[A-Za-z0-9]{2,}", query)
+        raw_tokens = re.findall(r"[A-Za-z0-9]{2,}", query)
+        tokens = [t for t in raw_tokens if t.lower() not in grounding.STOPWORDS] or raw_tokens
         if not tokens:
             return []
-        # OR-query across sanitized tokens for robust FTS5 recall
         fts_query = " OR ".join(f'"{t}"' for t in tokens[:14])
         conn = sqlite3.connect(self.chunks_db)
         try:
@@ -538,8 +545,22 @@ class PolicyRAGIndex:
         candidate_ids = list(rrf_scores.keys())
         meta_map = self._fetch_chunks_by_ids(candidate_ids)
 
-        # Boost exact policy-number matches (e.g., "Policy 205", "Policy 206", "Policy 212")
-        policy_nums = re.findall(r"\bpolicy\s*(\d{3})\b", query, re.I)
+        # Direct exact-document retrieval for any explicit policy numbers in the query (e.g., Policy 205, Policy 206, Policy 212)
+        policy_nums = list(dict.fromkeys(re.findall(r"\bpolicy\s*#?\s*(\d{3})\b", query, re.I)))
+        if policy_nums and self.chunks_db.exists():
+            conn = sqlite3.connect(self.chunks_db)
+            conn.row_factory = sqlite3.Row
+            for pnum in policy_nums:
+                p_rows = conn.execute(
+                    "SELECT * FROM chunks WHERE lower(document_id) LIKE ? OR lower(title) LIKE ? ORDER BY page_start ASC LIMIT 2",
+                    (f"%policy-{pnum}%", f"%policy {pnum}%"),
+                ).fetchall()
+                for pr in p_rows:
+                    cid = pr["chunk_id"]
+                    meta_map[cid] = dict(pr)
+                    rrf_scores[cid] = max(rrf_scores.get(cid, 0.0), 0.12 if effective_mode == "hybrid" else 5.0)
+            conn.close()
+
         unit_filter = (academic_unit or "").strip().lower()
 
         scored: List[Tuple[float, Dict[str, Any]]] = []
@@ -623,48 +644,71 @@ def verify_and_ground_policy_answer(
     retrieval_mode: str = "hybrid",
     degraded_mode: bool = False,
 ) -> GroundedPolicyAnswer:
-    """Deterministically verify citations, numeric claims, conflict flags, and human-review boundaries."""
+    """Claim-level deterministic verification of citations, numeric+unit limits, modality, and conflicts.
+
+    Never allows the LLM's proposed_status to certify factual correctness.
+    Only assigns 'source_backed' when EVERY material claim is verified 'supported'.
+    Strips unsupported/contradicted claims or abstains cleanly.
+    """
     manifest = rag_index.load_manifest()
     valid_docs = {d["document_id"]: d for d in manifest.get("documents", [])}
     limitations: List[str] = []
     requires_human_review = False
     suggested_next_action: Optional[str] = None
 
-    # 1. Check if question requires individualized institutional review (immigration, guarantees, exceptions)
+    # 1. Check if question requires individualized institutional review
     for pat in HUMAN_REVIEW_PATTERNS:
         if pat.search(question or ""):
             requires_human_review = True
             limitations.append(
                 "Individual admissions, scholarship, transfer credit, or immigration determinations cannot be guaranteed by MissDesk and require review by the authorized University of St. Thomas office."
             )
-            suggested_next_action = "Schedule an advising appointment with Graduate Admissions or contact the Office of International Students & Scholars / Financial Aid."
+            suggested_next_action = "Schedule an advising appointment with Graduate Admissions or contact the authorized University of St. Thomas office."
             break
 
-    # 2. If no retrieved passages -> insufficient evidence
-    if not retrieved:
+    # 2. Filter retrieved passages to manifest-verified, quality-usable sources
+    usable_retrieved = [
+        r for r in retrieved
+        if r.get("document_id") in valid_docs
+        and valid_docs[r["document_id"]].get("extraction_status") == "ok"
+        and valid_docs[r["document_id"]].get("quality_usable", True)
+    ]
+
+    if not usable_retrieved:
         return GroundedPolicyAnswer(
             answer=(
-                "I could not find sufficient evidence in the indexed University of St. Thomas policy documents to answer that accurately. "
+                "I could not find verified, usable evidence in the indexed University of St. Thomas policy documents to answer that accurately. "
                 "Would you like to specify your academic program or schedule an advising appointment with Graduate Admissions?"
             ),
             evidence_status="insufficient_evidence",
             academic_unit="University-Wide",
             citations=[],
-            limitations=["No supporting policy passages were retrieved from the verified source inventory."],
+            claims=[],
+            limitations=["No manifest-verified, usable policy passages were retrieved."],
             requires_human_review=True,
             suggested_next_action="Schedule an appointment with Graduate Admissions for an official determination.",
             retrieval_mode=retrieval_mode,
             degraded_mode=degraded_mode,
         )
 
-    # 3. Deterministically construct verified citations ONLY from retrieved chunks present in manifest
+    # 3. Decompose draft_answer into material claims and verify each against individual passages
+    claims = grounding.verify_claims_against_corpus(draft_answer, usable_retrieved, valid_docs)
+    supported_claims = [c for c in claims if c.verification_status == "supported"]
+    contradicted_claims = [c for c in claims if c.verification_status == "contradicted"]
+    conflicting_claims = [c for c in claims if c.verification_status == "conflicting_evidence"]
+    unsupported_claims = [c for c in claims if c.verification_status in ("unsupported", "insufficient_evidence")]
+
+    # 4. Build verified citations strictly from manifest-registered passages (prioritizing chunks that supported claims)
+    supporting_chunk_set = {cid for c in supported_claims for cid in c.supporting_chunk_ids}
+    ordered_passages = sorted(
+        usable_retrieved,
+        key=lambda r: (0 if r["chunk_id"] in supporting_chunk_set else 1, -float(r.get("retrieval_score", 0.0))),
+    )
     citations: List[PolicyCitation] = []
     units_seen: List[str] = []
     conflict_flag = False
-    for r in retrieved[:4]:
-        doc_rec = valid_docs.get(r["document_id"])
-        if not doc_rec:
-            continue
+    for r in ordered_passages[:4]:
+        doc_rec = valid_docs[r["document_id"]]
         if r.get("conflicting_source_flag") or doc_rec.get("conflicting_source_flag"):
             conflict_flag = True
         if r["academic_unit"] not in units_seen:
@@ -685,19 +729,6 @@ def verify_and_ground_policy_answer(
             )
         )
 
-    # 4. Deterministic numeric claim check: verify numbers in draft_answer appear in retrieved passages
-    combined_evidence = " ".join(r.get("text", "") + " " + r.get("title", "") for r in retrieved).lower()
-    answer_nums = set(re.findall(r"\b\d+(?:\.\d+)?\b", draft_answer or ""))
-    # Ignore trivial citation years/page refs
-    unsupported_nums = [
-        n for n in answer_nums
-        if n not in combined_evidence and n not in ("1", "2", "3", "2025", "2026", "2027")
-    ]
-    if unsupported_nums:
-        limitations.append(
-            f"Conservative verification note: numeric detail(s) {unsupported_nums} could not be directly matched to retrieved excerpts; verify directly with the linked official document."
-        )
-
     # 5. Policy 205 / 206 discrepancy check
     p205_info = manifest.get("policy_205_206_verification", {})
     if conflict_flag and p205_info.get("normalized_body_identical"):
@@ -710,33 +741,52 @@ def verify_and_ground_policy_answer(
     if degraded_mode:
         limitations.append("Semantic vector index was unavailable; results were retrieved via SQLite FTS5 keyword fallback.")
 
-    # 6. Determine final evidence_status conservatively
-    if conflict_flag and any(k in (question or "").lower() for k in ("205", "206", "non-degree", "ceiling", "limit", "conflict")):
-        status: EvidenceStatus = "conflicting_sources"
-    elif requires_human_review:
-        status = "human_review_required"
-    elif unsupported_nums or (proposed_status == "partially_supported"):
-        status = "partially_supported"
-    elif proposed_status in (
-        "source_backed",
-        "partially_supported",
-        "conflicting_sources",
-        "insufficient_evidence",
-        "human_review_required",
-        "source_unavailable",
-        "potentially_outdated",
-    ):
-        status = proposed_status  # type: ignore[assignment]
+    # 6. Assemble verified answer strictly from supported claims (remove unsupported/contradicted claims or abstain)
+    if contradicted_claims:
+        for cc in contradicted_claims:
+            limitations.append(f"Removed contradicted claim ({cc.claim_id}): {cc.explanation}")
+    if unsupported_claims:
+        for uc in unsupported_claims:
+            limitations.append(f"Removed unsupported claim ({uc.claim_id}): {uc.explanation}")
+
+    if not supported_claims:
+        # Abstain cleanly — never emit contradicted or unsupported factual claims
+        final_answer = (
+            "I could not verify a supported answer to that specific claim from the retrieved University of St. Thomas policy passages. "
+            "Please review the linked official source(s) below or schedule an advising appointment with Graduate Admissions for confirmation."
+        )
+        if conflict_flag and any(k in (question or "").lower() for k in ("205", "206", "non-degree", "ceiling", "limit", "conflict")):
+            status: EvidenceStatus = "conflicting_sources"
+        elif requires_human_review:
+            status = "human_review_required"
+        else:
+            status = "insufficient_evidence"
+    elif contradicted_claims or unsupported_claims or conflicting_claims:
+        # Return ONLY the verified supported claims
+        final_answer = " ".join(c.claim_text for c in supported_claims)
+        if conflict_flag and any(k in (question or "").lower() for k in ("205", "206", "non-degree", "ceiling", "limit", "conflict")):
+            status = "conflicting_sources"
+        elif requires_human_review:
+            status = "human_review_required"
+        else:
+            status = "partially_supported"
     else:
-        status = "source_backed"
+        final_answer = " ".join(c.claim_text for c in supported_claims)
+        if conflict_flag and any(k in (question or "").lower() for k in ("205", "206", "non-degree", "ceiling", "limit", "conflict")):
+            status = "conflicting_sources"
+        elif requires_human_review:
+            status = "human_review_required"
+        else:
+            status = "source_backed"
 
     primary_unit = units_seen[0] if len(units_seen) == 1 else (", ".join(units_seen[:2]) if units_seen else "University-Wide")
 
     return GroundedPolicyAnswer(
-        answer=draft_answer.strip(),
+        answer=final_answer.strip(),
         evidence_status=status,
         academic_unit=primary_unit,
         citations=citations,
+        claims=claims,
         limitations=limitations,
         requires_human_review=requires_human_review,
         suggested_next_action=suggested_next_action,
