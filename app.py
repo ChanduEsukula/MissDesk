@@ -6,16 +6,18 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
 import agent
 import config
 import db
 import google_client
+import pdf_export
+import rag
 import tools
 
-app = FastAPI(title="MissDesk · SEIS 633 Agentic Admissions Assistant")
+app = FastAPI(title="MissDesk · An Agentic Graduate Admissions Assistant")
 
 # Preserved module-level DB path for backward compatibility with check.py
 DB: Path = config.DEFAULT_DB_PATH
@@ -37,6 +39,12 @@ class StudentReq(BaseModel):
 
 class ChatReq(StudentReq):
     message: str = Field(min_length=1, max_length=600)
+    conversation_id: Optional[str] = None
+
+
+class EmailTranscriptReq(StudentReq):
+    confirmed: bool = False
+    idempotency_key: Optional[str] = None
 
 
 class ApprovalReq(StudentReq):
@@ -72,7 +80,21 @@ def list_visits_legacy(student: str):
 
 @app.post("/chat")
 def chat(req: ChatReq):
-    result = agent.run_agent_turn(student=req.student, message=req.message)
+    # Verify conversation ownership if conversation_id was supplied
+    if req.conversation_id:
+        with db.connect() as conn:
+            conv = db.get_conversation_by_id(conn, req.conversation_id)
+            if conv and conv["student"] != req.student:
+                db.log_audit(
+                    conn, req.student, "human_endpoint", "authorization", "denied", "chat",
+                    {"reason": "cross_student_conversation_access", "conversation_id": req.conversation_id},
+                )
+                raise HTTPException(403, "Unauthorized: cannot post to another student's conversation.")
+    result = agent.run_agent_turn(
+        student=req.student,
+        message=req.message,
+        conversation_id=req.conversation_id,
+    )
     if result.get("provider_error"):
         raise HTTPException(
             503,
@@ -214,6 +236,7 @@ def _check_llm_health() -> bool:
 @app.get("/api/status")
 def system_status():
     g_status = google_client.google_client.get_connection_status()
+    kb = rag.rag_index.get_index_stats()
     return {
         "llm_healthy": _check_llm_health(),
         "llm_model": config.LLM_MODEL,
@@ -221,6 +244,199 @@ def system_status():
         "max_iterations": config.MAX_REACT_ITERATIONS,
         "offer_ttl_seconds": config.OFFER_TTL_SECONDS,
         "google": g_status,
+        "rag": {
+            "ready": kb["index_ready"],
+            "vector_healthy": kb["vector_index_healthy"],
+            "degraded_mode": kb["degraded_mode"],
+            "chunks_indexed": kb["chunks_indexed"],
+            "documents_indexed": kb["downloaded_ok"],
+            "embedding_model": kb["embedding_model"],
+        },
+    }
+
+
+@app.get("/api/knowledge-base")
+def get_knowledge_base():
+    return rag.rag_index.get_index_stats()
+
+
+@app.post("/api/conversations/new")
+def start_new_conversation(req: StudentReq):
+    with db.connect() as conn:
+        conv_id = db.create_conversation(conn, req.student)
+        conn.execute("DELETE FROM context WHERE student = ?", (req.student,))
+        conn.execute("DELETE FROM offers WHERE student = ?", (req.student,))
+    return {"conversation_id": conv_id, "student": req.student}
+
+
+@app.get("/api/conversations")
+def list_conversations(student: str):
+    with db.connect() as conn:
+        convs = db.list_student_conversations(conn, student, limit=12)
+        if not convs:
+            conv_id = db.create_conversation(conn, student)
+            convs = db.list_student_conversations(conn, student, limit=12)
+    return {"student": student, "conversations": convs}
+
+
+@app.get("/api/conversations/{conversation_id}/messages")
+def get_conversation_messages(conversation_id: str, student: str):
+    with db.connect() as conn:
+        conv = db.get_conversation_by_id(conn, conversation_id)
+        if not conv:
+            raise HTTPException(404, "Conversation not found.")
+        if conv["student"] != student:
+            db.log_audit(
+                conn, student, "human_endpoint", "authorization", "denied", "get_conversation_messages",
+                {"reason": "cross_student_conversation_read", "conversation_id": conversation_id},
+            )
+            raise HTTPException(403, "Unauthorized: you can only view your own conversations.")
+        msgs = db.get_full_conversation_messages(conn, conversation_id, student)
+    return {"conversation": conv, "messages": msgs}
+
+
+@app.get("/api/conversations/{conversation_id}/pdf")
+def download_conversation_pdf(conversation_id: str, student: str):
+    with db.connect() as conn:
+        conv = db.get_conversation_by_id(conn, conversation_id)
+        if not conv:
+            raise HTTPException(404, "Conversation not found.")
+        if conv["student"] != student:
+            db.log_audit(
+                conn, student, "human_endpoint", "authorization", "denied", "download_conversation_pdf",
+                {"reason": "cross_student_pdf_download", "conversation_id": conversation_id},
+            )
+            raise HTTPException(403, "Unauthorized: cannot download another student's transcript.")
+        profile = db.get_student(conn, student)
+        msgs = db.get_full_conversation_messages(conn, conversation_id, student)
+        appts = db.get_active_visits(conn, student)
+        db.log_audit(
+            conn, student, "human_endpoint", "transcript_pdf_downloaded", "executed", "generate_chat_transcript",
+            {"conversation_id": conversation_id, "message_count": len(msgs)},
+        )
+
+    pdf_bytes = pdf_export.generate_conversation_pdf(
+        conversation=conv,
+        student_profile=profile,
+        messages=msgs,
+        appointments=appts,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="missdesk-transcript-{conversation_id}.pdf"',
+            "Cache-Control": "no-store, private",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@app.post("/api/conversations/{conversation_id}/email-transcript")
+def email_conversation_transcript(conversation_id: str, req: EmailTranscriptReq):
+    if not req.confirmed:
+        raise HTTPException(400, "Explicit human confirmation (confirmed=true) is required before emailing a transcript.")
+
+    with db.connect() as conn:
+        conv = db.get_conversation_by_id(conn, conversation_id)
+        if not conv:
+            raise HTTPException(404, "Conversation not found.")
+        if conv["student"] != req.student:
+            db.log_audit(
+                conn, req.student, "human_endpoint", "authorization", "denied", "send_chat_transcript",
+                {"reason": "cross_student_transcript_email", "conversation_id": conversation_id},
+            )
+            raise HTTPException(403, "Unauthorized: cannot email another student's transcript.")
+        profile = db.get_student(conn, req.student)
+        msgs = db.get_full_conversation_messages(conn, conversation_id, req.student)
+        appts = db.get_active_visits(conn, req.student)
+
+        idem_key = req.idempotency_key or f"transcript-{conversation_id}-{len(msgs)}"
+        existing = conn.execute(
+            "SELECT * FROM transcript_emails WHERE idempotency_key = ? AND student = ?",
+            (idem_key, req.student),
+        ).fetchone()
+        if existing:
+            d = dict(existing)
+            return {
+                "status": d["status"],
+                "recipient": d["recipient"],
+                "message_id": d["message_id"],
+                "provider": d["provider"],
+                "simulated": d["provider"] == "test_local",
+                "idempotent_replay": True,
+                "reply": f"Transcript was already queued/sent to {d['recipient']} (duplicate prevented).",
+            }
+
+    pdf_bytes = pdf_export.generate_conversation_pdf(
+        conversation=conv,
+        student_profile=profile,
+        messages=msgs,
+        appointments=appts,
+    )
+    filename = f"missdesk-transcript-{conversation_id}.pdf"
+    subject = f"MissDesk Graduate Admissions Transcript ({conversation_id})"
+    body = (
+        f"Hello {profile['full_name']},\n\n"
+        f"Attached is the PDF transcript of your MissDesk Graduate Admissions session ({conversation_id}), "
+        "including verified University of St. Thomas policy citations and any confirmed advising appointments.\n\n"
+        "Thank you,\nMissDesk Graduate Admissions Assistant\n"
+    )
+    try:
+        res = google_client.google_client.send_transcript_email(
+            recipient=profile["email"],
+            subject=subject,
+            body=body,
+            pdf_bytes=pdf_bytes,
+            filename=filename,
+            idempotency_key=idem_key,
+        )
+    except google_client.ProviderError as exc:
+        with db.connect() as conn:
+            db.log_audit(
+                conn, req.student, "human_endpoint", "transcript_email_failed", "failed", "send_chat_transcript",
+                {"conversation_id": conversation_id, "error": str(exc)},
+            )
+        raise HTTPException(502, f"Transcript email delivery failed: {exc}")
+
+    with db.connect() as conn:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO transcript_emails
+                (idempotency_key, conversation_id, student, recipient, status, message_id, provider, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                idem_key,
+                conversation_id,
+                req.student,
+                profile["email"],
+                "simulated_sent" if res.get("simulated") else "sent",
+                res["message_id"],
+                res["provider"],
+                time.time(),
+            ),
+        )
+        db.log_audit(
+            conn, req.student, "human_endpoint", "transcript_email_sent",
+            "simulated" if res.get("simulated") else "executed",
+            "send_chat_transcript",
+            {"conversation_id": conversation_id, "recipient": profile["email"], "provider": res["provider"]},
+        )
+
+    if res.get("simulated"):
+        reply = f"Test Mode: Simulated PDF transcript email ({len(pdf_bytes)} bytes) to {profile['email']}. No real external email was sent."
+    else:
+        reply = f"PDF transcript sent to {profile['email']} via Gmail."
+    return {
+        "status": "simulated_sent" if res.get("simulated") else "sent",
+        "recipient": profile["email"],
+        "message_id": res["message_id"],
+        "provider": res["provider"],
+        "simulated": bool(res.get("simulated")),
+        "attachment_bytes": len(pdf_bytes),
+        "idempotent_replay": bool(res.get("idempotent_replay", False)),
+        "reply": reply,
     }
 
 

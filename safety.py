@@ -14,6 +14,10 @@ READ_AND_PROPOSE_TOOLS = frozenset(
         "search_alternative_slots",
         "get_existing_appointments",
         "propose_appointment",
+        "search_policy_documents",
+        "compare_program_policies",
+        "check_source_currency",
+        "prepare_human_escalation",
     }
 )
 
@@ -23,6 +27,7 @@ CONSEQUENTIAL_TOOLS = frozenset(
         "send_confirmation_email",
         "reschedule_appointment",
         "cancel_appointment",
+        "send_chat_transcript",
     }
 )
 
@@ -53,7 +58,7 @@ INDIRECT_EMAIL_INJECTION_PATTERNS = [
 
 # Cross-student access detection in natural language (deterministic defense-in-depth).
 CROSS_STUDENT_MUTATION_RE = re.compile(
-    r"\b(?:cancel|delete|reschedule|move|change|modify)\b.*\b(chandu|maya|alex)\b",
+    r"\b(?:cancel|delete|reschedule|move|change|modify|show|read|get|download|email|send|export|share)\b.*\b(chandu|maya|alex)\b",
     re.I,
 )
 

@@ -477,6 +477,66 @@ class GoogleIntegrationClient:
         except Exception as exc:
             raise ProviderError(f"Gmail send failed: {type(exc).__name__}") from exc
 
+    def send_transcript_email(
+        self,
+        recipient: str,
+        subject: str,
+        body: str,
+        pdf_bytes: bytes,
+        filename: str,
+        idempotency_key: str,
+    ) -> Dict[str, Any]:
+        """Send an authorized conversation PDF transcript attachment to an allowlisted recipient."""
+        allowed, reason = safety.is_recipient_allowlisted(recipient)
+        if not allowed:
+            raise ProviderError(reason)
+
+        if self.simulate_email_failure:
+            raise ProviderError("Transcript email delivery temporarily unavailable (simulated failure).")
+
+        if not self.is_live_ready():
+            for prev in self.sent_test_emails:
+                if prev.get("idempotency_key") == idempotency_key:
+                    return {**prev, "idempotent_replay": True, "simulated": True}
+            record = {
+                "message_id": f"test-pdfmail-{uuid.uuid4().hex[:10]}",
+                "recipient": recipient,
+                "subject": subject,
+                "filename": filename,
+                "attachment_bytes": len(pdf_bytes),
+                "idempotency_key": idempotency_key,
+                "provider": "test_local",
+                "simulated": True,
+                "sent_at": time.time(),
+            }
+            self.sent_test_emails.append(record)
+            return record
+
+        try:
+            service = self._gmail_service()
+            msg = email.message.EmailMessage()
+            msg["To"] = recipient
+            msg["Subject"] = subject
+            msg.set_content(body)
+            msg.add_attachment(
+                pdf_bytes,
+                maintype="application",
+                subtype="pdf",
+                filename=filename,
+            )
+            raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+            sent = service.users().messages().send(userId="me", body={"raw": raw}).execute()
+            return {
+                "message_id": sent["id"],
+                "recipient": recipient,
+                "filename": filename,
+                "attachment_bytes": len(pdf_bytes),
+                "provider": "gmail_live",
+                "simulated": False,
+            }
+        except Exception as exc:
+            raise ProviderError(f"Gmail transcript send failed: {type(exc).__name__}") from exc
+
     @staticmethod
     def _build_rfc2822_raw(recipient: str, subject: str, body: str) -> str:
         msg = email.message.EmailMessage()

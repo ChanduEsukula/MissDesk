@@ -22,8 +22,8 @@ LLM_BASE_URL = os.getenv("MISSDESK_LLM_URL", "http://127.0.0.1:11440/v1/chat/com
 LLM_MODEL = os.getenv("MISSDESK_LLM_MODEL", "llama3.2:3b")
 LLM_TIMEOUT_SECONDS = int(os.getenv("MISSDESK_LLM_TIMEOUT", "45"))
 
-# Bounded ReAct agent limits.
-MAX_REACT_ITERATIONS = 5
+# Bounded ReAct agent limits (6 allows policy lookup + conflict replanning + proposal within bounds).
+MAX_REACT_ITERATIONS = 6
 MAX_TOOL_RETRIES = 2
 OFFER_TTL_SECONDS = int(os.getenv("MISSDESK_OFFER_TTL", "600"))
 

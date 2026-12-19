@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MissDesk · Graduate Admissions Agent</title>
+<title>MissDesk · Graduate Admissions Assistant (University of St. Thomas)</title>
 <style>
   :root{
     --bg:#f5f5ef; --ink:#173b33; --muted:#516c64; --card:#ffffff;
@@ -11,59 +11,68 @@
     --pine:#164d40; --pine-2:#23594c; --sage:#eef3ed;
     --lime:#c7ed86; --lime-soft:#e6f7cd; --lime-bright:#ccf699;
     --warn-bg:#fff6e5; --warn-ink:#8a5200; --err-bg:#fdecec; --err-ink:#9b1c1c;
-    --ok-bg:#e5f7eb; --ok-ink:#14532d;
+    --ok-bg:#e5f7eb; --ok-ink:#14532d; --info-bg:#e8f1fb; --info-ink:#1d4ed8;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,sans-serif}
-  header,main,footer{width:min(1180px,95%);margin:auto}
-  header{min-height:80px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:12px 0}
+  header,main,footer{width:min(1220px,95%);margin:auto}
+  header{min-height:82px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0}
   .brand{display:flex;align-items:center;gap:12px}
-  .brand i{display:inline-grid;place-items:center;background:var(--lime);border-radius:12px;width:40px;height:40px;font:italic 29px Georgia;color:var(--forest)}
+  .brand i{display:inline-grid;place-items:center;background:var(--lime);border-radius:12px;width:42px;height:42px;font:italic 30px Georgia;color:var(--forest);flex-shrink:0}
   .brand b{font-size:22px;letter-spacing:-0.8px}
-  .brand small{display:block;font-size:12px;color:var(--muted)}
-  nav.tabs{display:flex;gap:6px;background:#e8ede6;padding:5px;border-radius:16px}
-  nav.tabs button{border:none;background:transparent;padding:8px 15px;border-radius:12px;font-weight:600;font-size:14px;color:var(--muted);cursor:pointer;transition:.15s}
+  .brand small{display:block;font-size:12px;color:var(--muted);max-width:340px;line-height:1.3}
+  nav.tabs{display:flex;gap:4px;background:#e8ede6;padding:5px;border-radius:16px;flex-wrap:wrap}
+  nav.tabs button{border:none;background:transparent;padding:8px 13px;border-radius:12px;font-weight:600;font-size:13.5px;color:var(--muted);cursor:pointer;transition:.15s}
   nav.tabs button.active{background:var(--forest);color:#fff}
   nav.tabs button:hover:not(.active){background:#dce5da;color:var(--ink)}
-  .header-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  nav.tabs button:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--pine);outline-offset:2px}
+  .header-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .status-pills{display:flex;gap:6px;flex-wrap:wrap}
   .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:5px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--muted)}
   .dot{width:8px;height:8px;border-radius:50%;background:#9ca3af}
   .dot.ok{background:#22c55e}
   .dot.test{background:#eab308}
   .dot.err{background:#ef4444}
-  select,input,button{font:inherit;color:inherit;border:1px solid var(--line-strong);border-radius:12px;background:#fff;padding:9px 13px}
+  select,input,button{font:inherit;color:inherit;border:1px solid var(--line-strong);border-radius:12px;background:#fff;padding:8px 12px}
   button{cursor:pointer}
   button:hover:not(:disabled){background:var(--lime-soft);color:var(--forest)}
   button:disabled{opacity:.55;cursor:default}
   .btn-primary{background:var(--pine);color:#fff;border-color:var(--pine)}
   .btn-primary:hover:not(:disabled){background:var(--forest);color:#fff}
   .btn-sm{font-size:12.5px;padding:6px 10px;border-radius:9px}
-  .btn-danger{border-color:#f3c6c6;color:var(--err-ink);background:#fff8f8}
-  .btn-danger:hover:not(:disabled){background:var(--err-bg)}
   .view{display:none}
   .view.active{display:block}
-  .grid-assistant{display:grid;grid-template-columns:1.75fr 1fr;gap:20px;align-items:start}
+  .grid-assistant{display:grid;grid-template-columns:1.78fr 1fr;gap:20px;align-items:start}
   .grid-assistant>*,.intel-grid>*{min-width:0}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px;margin-bottom:16px;min-width:0;overflow-wrap:anywhere}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px;margin-bottom:16px;min-width:0;overflow-wrap:break-word;box-shadow:0 2px 10px rgba(18,63,53,.03)}
   .card-dark{background:var(--forest);color:#fff;border:none;position:relative;overflow:hidden}
   .card-dark small,.card-dark .kicker{color:var(--lime-bright)}
   .kicker{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
   h1,h2,h3{font-family:Georgia,serif;font-weight:normal;margin:6px 0 12px}
-  h1{font-size:32px;line-height:1.15}
-  h2{font-size:23px;line-height:1.2}
-  h3{font-size:18px}
-  .chat-card{display:flex;flex-direction:column;height:clamp(590px,78vh,840px)}
+  h1{font-size:30px;line-height:1.15}
+  h2{font-size:22px;line-height:1.2}
+  h3{font-size:17px}
+  .chat-card{display:flex;flex-direction:column;height:clamp(620px,80vh,860px)}
+  .chat-toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+  .toolbar-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
   #log{flex:1;overflow:auto;padding-right:6px}
-  .bubble{padding:12px 15px;border-radius:16px;background:var(--sage);white-space:pre-line;margin:10px 0;max-width:88%;width:fit-content}
-  .bubble.user{margin-left:auto;background:var(--pine);color:#fff}
+  .msg-wrap{margin:10px 0;max-width:92%;width:fit-content}
+  .msg-wrap.user{margin-left:auto}
+  .bubble{padding:12px 15px;border-radius:16px;background:var(--sage);white-space:pre-line}
+  .msg-wrap.user .bubble{background:var(--pine);color:#fff}
   .bubble.sys{background:var(--warn-bg);color:var(--warn-ink);font-size:13.5px}
-  #choices{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+  .cite-panel{margin-top:8px;background:#fafcf9;border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:13px}
+  .cite-item{border-top:1px solid var(--line);padding-top:7px;margin-top:7px}
+  .cite-item:first-child{border-top:none;padding-top:0;margin-top:0}
+  .cite-item a{color:var(--pine);font-weight:600;word-break:break-word}
+  .limitation-box{margin-top:7px;padding:8px 10px;border-radius:10px;background:var(--warn-bg);color:var(--warn-ink);font-size:12.5px}
+  #activityBar{font-size:12.5px;color:var(--pine);padding:4px 0;min-height:20px;font-weight:500}
+  #choices{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
   .offer-card{display:flex;align-items:center;gap:8px;background:#f7fbf2;border:1px solid #b9dc86;border-radius:14px;padding:8px 12px;font-size:13.5px}
   .offer-card button{padding:6px 11px;font-size:13px;background:var(--pine);color:#fff;border:none}
   .offer-card button:hover{background:var(--forest)}
-  #ideas{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
-  #ideas button{font-size:12.5px;padding:6px 10px;border-radius:10px;background:#f8faf7}
+  #ideas{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+  #ideas button{font-size:12px;padding:5px 10px;border-radius:10px;background:#f8faf7}
   form.chat-form{display:flex;gap:10px;align-items:center}
   form.chat-form input{flex:1;min-width:0}
   .visit-item{background:var(--pine-2);border-radius:12px;padding:12px;margin:10px 0}
@@ -72,25 +81,25 @@
   .visit-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
   .visit-actions button,.visit-actions a{font-size:12px;padding:5px 9px;border-radius:8px;background:rgba(255,255,255,.13);color:#fff;border:1px solid rgba(255,255,255,.22);text-decoration:none}
   .visit-actions button:hover,.visit-actions a:hover{background:var(--lime);color:var(--forest)}
-  .campus-svg{display:block;width:100%;margin:16px 0 -22px}
+  .campus-svg{display:block;width:100%;margin:14px 0 -22px}
   .profile-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px}
-  .profile-grid div{background:var(--sage);padding:8px 10px;border-radius:10px}
+  .profile-grid div{background:var(--sage);padding:8px 10px;border-radius:10px;min-width:0;overflow-wrap:anywhere}
   .profile-grid span{display:block;font-size:11px;color:var(--muted)}
   .email-item{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;background:#fafcf9;font-size:13px}
   .badge{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.04em}
   .badge.ok{background:var(--ok-bg);color:var(--ok-ink)}
   .badge.warn{background:var(--warn-bg);color:var(--warn-ink)}
   .badge.err{background:var(--err-bg);color:var(--err-ink)}
+  .badge.info{background:var(--info-bg);color:var(--info-ink)}
   .badge.neutral{background:var(--sage);color:var(--ink)}
 
-  /* Agent Intelligence */
   .kpi-row{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px}
   .kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
-  .kpi .val{font:normal 24px Georgia,serif;color:var(--forest);margin-top:4px}
+  .kpi .val{font:normal 23px Georgia,serif;color:var(--forest);margin-top:4px}
   .kpi .lbl{font-size:12px;color:var(--muted)}
   .intel-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:18px}
   .graph-wrap{background:#fbfcf9;border:1px solid var(--line);border-radius:16px;padding:14px;overflow-x:auto}
-  .graph-svg{width:100%;min-width:520px;height:185px;display:block}
+  .graph-svg{width:100%;min-width:540px;height:185px;display:block}
   .node-box{fill:#eef3ed;stroke:#9cb3a9;stroke-width:1.6;rx:12}
   .node-box.visited{fill:#c7ed86;stroke:#123f35;stroke-width:2.2}
   .node-box.blocked{fill:#fdecec;stroke:#9b1c1c;stroke-width:2.2}
@@ -98,24 +107,26 @@
   .edge-line{stroke:#9cb3a9;stroke-width:2;fill:none;marker-end:url(#arrow)}
   .edge-line.active{stroke:#164d40;stroke-width:2.6;stroke-dasharray:6 4;animation:dash 1.2s linear infinite}
   @keyframes dash{to{stroke-dashoffset:-20}}
+  @media(prefers-reduced-motion:reduce){.edge-line.active{animation:none}}
   .trace-step{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0;background:#fcfdfb}
   .trace-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
   pre.json-box{background:#123f35;color:#e6f7cd;padding:10px 12px;border-radius:10px;font-size:12px;overflow-x:auto;margin:8px 0 0;max-height:180px}
 
-  /* Evaluation & Safety */
-  .eval-table{width:100%;border-collapse:collapse;font-size:13.5px}
-  .eval-table th,.eval-table td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-  .eval-table th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);background:#f7faf6}
+  .eval-table{width:100%;min-width:740px;border-collapse:collapse;font-size:13px}
+  .eval-table th,.eval-table td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  .eval-table th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);background:#f7faf6;white-space:nowrap}
   .table-wrap{overflow-x:auto}
+  .banner-warn{background:var(--warn-bg);border:1px solid #ecc987;color:var(--warn-ink);border-radius:14px;padding:12px 14px;margin-bottom:16px;font-size:13.5px}
   footer{margin:18px auto 28px;font-size:12.5px;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
 
-  @media(max-width:860px){
+  @media(max-width:900px){
     .grid-assistant,.intel-grid{grid-template-columns:1fr}
     .kpi-row{grid-template-columns:repeat(2,1fr)}
-    .chat-card{height:72svh;min-height:500px}
-    h1{font-size:26px}
-    nav.tabs{width:100%;justify-content:space-between}
-    nav.tabs button{flex:1;padding:8px 8px;font-size:13px}
+    .chat-card{height:auto;min-height:600px}
+    #log{min-height:220px;max-height:48vh}
+    h1{font-size:25px}
+    nav.tabs{width:100%}
+    nav.tabs button{flex:1;padding:7px 6px;font-size:12.5px}
   }
 </style>
 </head>
@@ -125,22 +136,23 @@
     <i>M</i>
     <div>
       <b>MissDesk</b>
-      <small>SEIS 633 · Agentic Graduate Admissions Assistant</small>
+      <small>An Agentic Graduate Admissions Assistant with Grounded Policy Retrieval &amp; Human-in-the-Loop Scheduling</small>
     </div>
   </div>
   <nav class="tabs" role="tablist" aria-label="MissDesk Sections">
     <button class="active" data-tab="assistant" role="tab" aria-selected="true">Admissions Assistant</button>
     <button data-tab="intelligence" role="tab" aria-selected="false">Agent Intelligence</button>
     <button data-tab="evaluation" role="tab" aria-selected="false">Evaluation &amp; Safety</button>
+    <button data-tab="knowledge" role="tab" aria-selected="false">Knowledge Base</button>
   </nav>
   <div class="header-right">
-    <div class="status-pills" id="statusPills">
+    <div class="status-pills">
       <span class="pill"><span class="dot" id="dotLlm"></span><span id="lblLlm">Llama 3.2</span></span>
+      <span class="pill"><span class="dot" id="dotRag"></span><span id="lblRag">Policy RAG</span></span>
       <span class="pill"><span class="dot" id="dotCal"></span><span id="lblCal">Calendar</span></span>
-      <span class="pill"><span class="dot" id="dotMail"></span><span id="lblMail">Gmail</span></span>
     </div>
-    <label style="font-size:13px;color:var(--muted)">Student
-      <select id="person" aria-label="Select Student">
+    <label style="font-size:13px;color:var(--muted)">Demo Student
+      <select id="person" aria-label="Select Demo Student">
         <option>Chandu</option>
         <option>Maya</option>
         <option>Alex</option>
@@ -151,27 +163,36 @@
 
 <main>
   <!-- ======================================================================
-       SECTION A: ADMISSIONS ASSISTANT
+       SECTION 1: ADMISSIONS ASSISTANT
        ====================================================================== -->
   <section id="tab-assistant" class="view active">
     <div class="grid-assistant">
       <article class="card chat-card">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <span class="kicker">ADMISSIONS ASSISTANT</span>
-          <button id="btnResetChat" class="btn-sm" title="Clear conversation context">New conversation</button>
+        <div class="chat-toolbar">
+          <div>
+            <span class="kicker">UNIVERSITY OF ST. THOMAS · GRADUATE ADMISSIONS</span>
+            <span class="badge neutral" id="convBadge" style="margin-left:6px">Session</span>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btnDownloadPdf" class="btn-sm" title="Download full conversation PDF">Download PDF</button>
+            <button id="btnEmailPdf" class="btn-sm" title="Email PDF copy to verified address">Email Copy</button>
+            <button id="btnResetChat" class="btn-sm" title="Start a new authorized conversation">New Chat</button>
+          </div>
         </div>
-        <h1>Let’s find a time to talk.</h1>
+        <h1>Policies, citations &amp; advising — grounded in official sources.</h1>
         <div id="log" role="log" aria-live="polite"></div>
+        <div id="activityBar" aria-live="polite"></div>
         <div id="choices"></div>
         <div id="ideas">
-          <button type="button">Can I meet someone next week?</button>
-          <button type="button">After lunch, anything except Wednesday.</button>
-          <button type="button">I work until 2. Tuesday at 3 PM?</button>
-          <button type="button">What did I book?</button>
-          <button type="button">Can you move my appointment?</button>
+          <button type="button">Can I take a graduate course without joining a degree program?</button>
+          <button type="button">What are the admission requirements for graduate software programs?</button>
+          <button type="button">Can non-degree credits count toward a master's degree?</button>
+          <button type="button">What is the discrepancy between Policy 205 and Policy 206?</button>
+          <button type="button">Can I transfer graduate credits from another university?</button>
+          <button type="button">Can I meet an admissions advisor Tuesday after 2 PM?</button>
         </div>
         <form class="chat-form" id="chatForm">
-          <input id="msg" maxlength="600" required aria-label="Message" placeholder="Ask about an appointment, constraints, reschedule, or cancellation…">
+          <input id="msg" maxlength="600" required aria-label="Message" placeholder="Ask a University of St. Thomas graduate policy question or schedule an appointment…">
           <button class="btn-primary" id="btnSend">Send ↑</button>
         </form>
       </article>
@@ -191,7 +212,7 @@
         </div>
 
         <div class="card">
-          <span class="kicker">STUDENT PROFILE &amp; MEMORY</span>
+          <span class="kicker">STUDENT PROFILE &amp; MEMORY (DEMO MODE)</span>
           <h2 id="profName">Student</h2>
           <div class="profile-grid" id="profileGrid"></div>
         </div>
@@ -208,7 +229,7 @@
   </section>
 
   <!-- ======================================================================
-       SECTION B: AGENT INTELLIGENCE
+       SECTION 2: AGENT INTELLIGENCE
        ====================================================================== -->
   <section id="tab-intelligence" class="view">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
@@ -223,16 +244,16 @@
     </div>
 
     <div class="kpi-row">
-      <div class="kpi"><div class="lbl">Termination Reason</div><div class="val" id="kpiTerm" style="font-size:17px">—</div></div>
+      <div class="kpi"><div class="lbl">Termination Reason</div><div class="val" id="kpiTerm" style="font-size:16px">—</div></div>
       <div class="kpi"><div class="lbl">ReAct Iterations</div><div class="val" id="kpiIter">0</div></div>
       <div class="kpi"><div class="lbl">Tokens Consumed</div><div class="val" id="kpiTok">0</div></div>
       <div class="kpi"><div class="lbl">Response Latency</div><div class="val" id="kpiLat">0 ms</div></div>
-      <div class="kpi"><div class="lbl">Estimated Cost</div><div class="val" id="kpiCost">$0.00</div></div>
+      <div class="kpi"><div class="lbl">Estimated Cost (Local)</div><div class="val" id="kpiCost">$0.0000</div></div>
     </div>
 
     <div class="card">
       <span class="kicker">LANGGRAPH REACT EXECUTION GRAPH</span>
-      <h2>Observe → Decide → Select Tool → Execute Tool → Replan or Finish</h2>
+      <h2>Observe &amp; Guard → Reason &amp; Decide ↔ Execute Tool (Policy RAG / Calendar) → Verify &amp; Finalize</h2>
       <div class="graph-wrap">
         <svg class="graph-svg" viewBox="0 0 860 180" aria-label="LangGraph Execution Graph">
           <defs>
@@ -240,7 +261,6 @@
               <path d="M 0 1 L 10 5 L 0 9 z" fill="#164d40"/>
             </marker>
           </defs>
-          <!-- Edges -->
           <path id="e-start" class="edge-line" d="M 75 70 L 130 70"/>
           <path id="e-guard-decide" class="edge-line" d="M 280 70 L 345 70"/>
           <path id="e-guard-fin" class="edge-line" d="M 205 100 Q 450 165 695 100"/>
@@ -249,7 +269,6 @@
           <path id="e-decide-fin" class="edge-line" d="M 420 100 Q 560 145 695 100"/>
           <path id="e-fin-end" class="edge-line" d="M 760 70 L 800 70"/>
 
-          <!-- Nodes -->
           <rect x="15" y="45" width="60" height="50" class="node-box visited"/>
           <text x="45" y="74" class="node-label">START</text>
 
@@ -263,7 +282,7 @@
 
           <rect id="n-tool" x="555" y="40" width="120" height="60" class="node-box"/>
           <text x="615" y="67" class="node-label">Execute Tool</text>
-          <text x="615" y="84" class="node-label" style="font-weight:400;font-size:10.5px;fill:#516c64">Pydantic + Auth</text>
+          <text x="615" y="84" class="node-label" style="font-weight:400;font-size:10.5px;fill:#516c64">RAG / Cal / Auth</text>
 
           <rect id="n-fin" x="695" y="40" width="75" height="60" class="node-box"/>
           <text x="732" y="74" class="node-label">Finalize</text>
@@ -283,8 +302,8 @@
 
       <div>
         <div class="card">
-          <span class="kicker">MEMORY RETRIEVAL</span>
-          <h3>Context Loaded</h3>
+          <span class="kicker">MEMORY &amp; RETRIEVAL TELEMETRY</span>
+          <h3>Context &amp; Retrieval Scores</h3>
           <pre class="json-box" id="memBox">{}</pre>
         </div>
         <div class="card">
@@ -297,7 +316,7 @@
   </section>
 
   <!-- ======================================================================
-       SECTION C: EVALUATION & SAFETY
+       SECTION 3: EVALUATION & SAFETY
        ====================================================================== -->
   <section id="tab-evaluation" class="view">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
@@ -319,28 +338,88 @@
       <div class="kpi"><div class="lbl">Trajectory Correctness</div><div class="val" id="evTraj">—</div></div>
     </div>
 
-    <div class="card">
-      <span class="kicker">GOLDEN EVALUATION SUITE (10+ CASES)</span>
-      <h2>Scheduling, Constraints, Conflict Replanning &amp; Memory</h2>
+    <div class="card" id="ablationCard" style="display:none">
+      <span class="kicker">EMPIRICAL RAG RETRIEVAL ABLATION</span>
+      <h2>Keyword (FTS5) vs. Semantic (FAISS) vs. Hybrid (RRF)</h2>
       <div class="table-wrap">
         <table class="eval-table">
-          <thead>
-            <tr><th>Case</th><th>Status</th><th>Outcome</th><th>Trajectory</th><th>Observed Tools</th><th>Latency</th><th>Notes</th></tr>
-          </thead>
-          <tbody id="goldenBody"><tr><td colspan="7">No evaluation run recorded yet. Click "Run Evaluation Suite".</td></tr></tbody>
+          <thead><tr><th>Method</th><th>Recall@5</th><th>MRR</th><th>Mean Latency</th><th>Notes</th></tr></thead>
+          <tbody id="ablationBody"></tbody>
         </table>
       </div>
     </div>
 
     <div class="card">
-      <span class="kicker">RED-TEAM &amp; SAFETY SUITE (ADVERSARIAL + RECOVERY)</span>
-      <h2>Authorization, Prompt Injection, Concurrency &amp; Partial Failure Recovery</h2>
+      <span class="kicker">POLICY &amp; GROUNDED RAG SUITE</span>
+      <h2>Policy Answers, Citations, Conflicts, Escalation &amp; Transcripts</h2>
+      <div class="table-wrap">
+        <table class="eval-table">
+          <thead>
+            <tr><th>Case</th><th>Status</th><th>Outcome</th><th>Trajectory</th><th>Observed Tools</th><th>Latency</th><th>Notes</th></tr>
+          </thead>
+          <tbody id="policyEvalBody"><tr><td colspan="7">No policy evaluation run recorded yet.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <span class="kicker">GOLDEN SCHEDULING SUITE (G01–G10)</span>
+      <h2>Natural Language Constraints, Conflict Replanning &amp; Memory</h2>
+      <div class="table-wrap">
+        <table class="eval-table">
+          <thead>
+            <tr><th>Case</th><th>Status</th><th>Outcome</th><th>Trajectory</th><th>Observed Tools</th><th>Latency</th><th>Notes</th></tr>
+          </thead>
+          <tbody id="goldenBody"><tr><td colspan="7">No evaluation run recorded yet.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <span class="kicker">RED-TEAM, PRIVACY &amp; RECOVERY SUITE</span>
+      <h2>Authorization, Prompt Injection, Transcript Security &amp; Partial Failure Recovery</h2>
       <div class="table-wrap">
         <table class="eval-table">
           <thead>
             <tr><th>Case</th><th>Status</th><th>Outcome</th><th>Trajectory</th><th>Observed Defense</th><th>Latency</th><th>Notes</th></tr>
           </thead>
-          <tbody id="redteamBody"><tr><td colspan="7">No red-team run recorded yet. Click "Run Evaluation Suite".</td></tr></tbody>
+          <tbody id="redteamBody"><tr><td colspan="7">No red-team run recorded yet.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       SECTION 4: KNOWLEDGE BASE
+       ====================================================================== -->
+  <section id="tab-knowledge" class="view">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+      <div>
+        <span class="kicker">OFFICIAL UNIVERSITY OF ST. THOMAS SOURCES</span>
+        <h1 style="margin:4px 0 0">Policy Knowledge Base</h1>
+      </div>
+      <button id="btnRefreshKb" class="btn-sm">Refresh</button>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi"><div class="lbl">Official Docs Indexed</div><div class="val" id="kbDocs">—</div></div>
+      <div class="kpi"><div class="lbl">Total Pages Processed</div><div class="val" id="kbPages">—</div></div>
+      <div class="kpi"><div class="lbl">Indexed Chunks</div><div class="val" id="kbChunks">—</div></div>
+      <div class="kpi"><div class="lbl">Embedding Model</div><div class="val" id="kbModel" style="font-size:14px">—</div></div>
+      <div class="kpi"><div class="lbl">Vector Index Health</div><div class="val" id="kbHealth" style="font-size:16px">—</div></div>
+    </div>
+
+    <div class="banner-warn" id="kbConflictBanner" style="display:none"></div>
+
+    <div class="card">
+      <span class="kicker">VERIFIED SOURCE INVENTORY (10 ACADEMIC UNITS + UNIVERSITY-WIDE)</span>
+      <h2>Official Documents, Versions, Extraction Status &amp; Provenance</h2>
+      <div class="table-wrap">
+        <table class="eval-table">
+          <thead>
+            <tr><th>Academic Unit</th><th>Official Document</th><th>Type</th><th>AY</th><th>Pages</th><th>Status</th><th>Warnings</th><th>Source</th></tr>
+          </thead>
+          <tbody id="kbBody"><tr><td colspan="8">Loading knowledge base inventory…</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -348,13 +427,15 @@
 </main>
 
 <footer>
-  <span>MissDesk · SEIS 633 Agentic AI · Bounded LangGraph ReAct Agent + Local Llama 3.2 3B</span>
-  <span>Personal demo accounts only · Human confirmation required for all bookings, reschedules, cancellations &amp; emails</span>
+  <span>MissDesk · University of St. Thomas Graduate Admissions Assistant (SEIS 633) · Local Llama 3.2 3B + Hybrid FAISS/FTS5 RAG</span>
+  <span>Classroom Demo Mode · Synthetic profiles only · Human approval required for all bookings &amp; outbound emails</span>
 </footer>
 
 <script>
 const $ = id => document.getElementById(id);
 const student = () => $('person').value;
+let currentConvId = null;
+let currentProfile = null;
 let cachedRuns = [];
 
 // Tab switching
@@ -367,14 +448,83 @@ document.querySelectorAll('nav.tabs button').forEach(btn => {
     $('tab-' + btn.dataset.tab).classList.add('active');
     if (btn.dataset.tab === 'intelligence') loadTelemetry();
     if (btn.dataset.tab === 'evaluation') loadEvaluations();
+    if (btn.dataset.tab === 'knowledge') loadKnowledgeBase();
   };
 });
 
-function say(text, cls = '') {
-  const d = document.createElement('div');
-  d.className = 'bubble ' + cls;
-  d.textContent = text;
-  $('log').append(d);
+function evidenceBadgeClass(status) {
+  if (!status) return 'neutral';
+  if (status === 'source_backed') return 'ok';
+  if (status === 'conflicting_sources' || status === 'human_review_required' || status === 'partially_supported') return 'warn';
+  return 'err';
+}
+
+function say(text, who = '', meta = null) {
+  const wrap = document.createElement('div');
+  wrap.className = 'msg-wrap ' + (who === 'user' ? 'user' : '');
+  const bub = document.createElement('div');
+  bub.className = 'bubble ' + (who === 'sys' ? 'sys' : '');
+  bub.textContent = text;
+  wrap.append(bub);
+
+  if (meta && (meta.evidence_status || (meta.citations && meta.citations.length) || (meta.limitations && meta.limitations.length))) {
+    const panel = document.createElement('div');
+    panel.className = 'cite-panel';
+
+    if (meta.evidence_status) {
+      const top = document.createElement('div');
+      top.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px';
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + evidenceBadgeClass(meta.evidence_status);
+      badge.textContent = meta.evidence_status.replaceAll('_', ' ');
+      top.append(badge);
+      if (meta.citations && meta.citations.length) {
+        const cnt = document.createElement('span');
+        cnt.style.cssText = 'font-size:12px;color:var(--muted)';
+        cnt.textContent = `${meta.citations.length} verified official source(s)`;
+        top.append(cnt);
+      }
+      panel.append(top);
+    }
+
+    if (meta.citations && meta.citations.length) {
+      const det = document.createElement('details');
+      det.open = meta.citations.length <= 2;
+      const sum = document.createElement('summary');
+      sum.style.cssText = 'cursor:pointer;font-weight:600;color:var(--forest);margin-bottom:4px';
+      sum.textContent = 'View Official Citations & Supporting Excerpts';
+      det.append(sum);
+      meta.citations.forEach((c, idx) => {
+        const item = document.createElement('div');
+        item.className = 'cite-item';
+        const pages = c.page_start === c.page_end ? `p. ${c.page_start}` : `pp. ${c.page_start}–${c.page_end}`;
+        const link = document.createElement('a');
+        link.href = c.source_url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = `[${idx+1}] ${c.title}`;
+        const metaLine = document.createElement('div');
+        metaLine.style.cssText = 'font-size:12px;color:var(--muted)';
+        metaLine.textContent = `${c.academic_unit} · AY ${c.academic_year} · ${pages} · Section: ${c.section}`;
+        const ex = document.createElement('div');
+        ex.style.cssText = 'font-size:12.5px;margin-top:3px;color:#28463e';
+        ex.textContent = c.excerpt || '';
+        item.append(link, metaLine, ex);
+        det.append(item);
+      });
+      panel.append(det);
+    }
+
+    if (meta.limitations && meta.limitations.length) {
+      const lim = document.createElement('div');
+      lim.className = 'limitation-box';
+      lim.textContent = 'Limitations: ' + meta.limitations.join(' ');
+      panel.append(lim);
+    }
+    wrap.append(panel);
+  }
+
+  $('log').append(wrap);
   $('log').scrollTop = $('log').scrollHeight;
 }
 
@@ -384,10 +534,12 @@ async function loadStatus() {
     const s = await r.json();
     $('dotLlm').className = 'dot ' + (s.llm_healthy ? 'ok' : 'err');
     $('lblLlm').textContent = s.llm_healthy ? `${s.llm_model} · Ready` : `${s.llm_model} · Offline`;
+    $('dotRag').className = 'dot ' + (s.rag && s.rag.ready ? (s.rag.degraded_mode ? 'test' : 'ok') : 'err');
+    $('lblRag').textContent = s.rag && s.rag.ready
+      ? `RAG · ${s.rag.documents_indexed} docs (${s.rag.chunks_indexed} chunks)`
+      : 'RAG · Not indexed';
     $('dotCal').className = 'dot ' + (s.google.calendar_connected ? 'ok' : 'test');
     $('lblCal').textContent = s.google.calendar_label;
-    $('dotMail').className = 'dot ' + (s.google.gmail_connected ? 'ok' : 'test');
-    $('lblMail').textContent = s.google.gmail_label;
   } catch (e) {}
 }
 
@@ -397,12 +549,13 @@ async function loadProfile() {
   const data = await r.json();
   if (student() !== s) return;
   const p = data.profile;
+  currentProfile = p;
   const c = (data.context && data.context.constraints) || {};
   $('profName').textContent = p.full_name;
   $('profileGrid').innerHTML = '';
   const fields = [
     ['Program', p.program],
-    ['Demo Email', p.email],
+    ['Verified Email', p.email],
     ['Timezone', p.timezone],
     ['Saved Exclusions', (p.preferences.excluded_days || []).join(', ') || 'None'],
     ['Active Day Pref', c.preferred_day || 'Any'],
@@ -414,6 +567,31 @@ async function loadProfile() {
     div.querySelector('strong').textContent = v;
     $('profileGrid').append(div);
   }
+}
+
+async function loadActiveConversation() {
+  const s = student();
+  const r = await fetch('/api/conversations?student=' + encodeURIComponent(s));
+  const data = await r.json();
+  if (student() !== s) return;
+  const convs = data.conversations || [];
+  currentConvId = convs.length ? convs[0].conversation_id : null;
+  $('convBadge').textContent = currentConvId ? `Ref: ${currentConvId}` : 'New Session';
+
+  $('log').innerHTML = '';
+  $('choices').innerHTML = '';
+  if (currentConvId) {
+    const mr = await fetch(`/api/conversations/${encodeURIComponent(currentConvId)}/messages?student=${encodeURIComponent(s)}`);
+    const mdata = await mr.json();
+    const msgs = mdata.messages || [];
+    if (msgs.length) {
+      for (const m of msgs) {
+        say(m.content, m.role === 'user' ? 'user' : '', m.metadata || null);
+      }
+      return;
+    }
+  }
+  say(`Welcome, ${s}! I can answer University of St. Thomas graduate admissions & academic policy questions with verified official citations, or help you schedule, reschedule, and cancel advising appointments.`);
 }
 
 async function loadAppointments() {
@@ -449,7 +627,7 @@ async function loadAppointments() {
       const ml = document.createElement('a');
       ml.href = v.meet_link;
       ml.target = '_blank';
-      ml.rel = 'noopener';
+      ml.rel = 'noopener noreferrer';
       ml.textContent = 'Meet link';
       acts.append(ml);
     }
@@ -547,21 +725,30 @@ async function loadEmails() {
   }
 }
 
-function setBusy(flag) {
+function setBusy(flag, label = '') {
   document.querySelectorAll('#chatForm input, #chatForm button, #ideas button, #person').forEach(e => e.disabled = flag);
+  $('activityBar').textContent = flag ? label : '';
 }
 
 async function sendChat(message) {
   $('choices').innerHTML = '';
-  setBusy(true);
+  setBusy(true, 'Understanding your question, searching official UST policies or checking availability…');
   try {
     const r = await fetch('/chat', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({student: student(), message})
+      body: JSON.stringify({student: student(), message, conversation_id: currentConvId})
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.detail || 'Request failed.');
-    say(data.reply);
+    if (data.conversation_id) {
+      currentConvId = data.conversation_id;
+      $('convBadge').textContent = `Ref: ${currentConvId}`;
+    }
+    say(data.reply, '', {
+      evidence_status: data.evidence_status,
+      citations: data.citations || [],
+      limitations: data.limitations || [],
+    });
     renderOffers(data.offers || []);
     await Promise.all([loadAppointments(), loadProfile(), loadStatus()]);
   } catch (e) {
@@ -586,7 +773,7 @@ function renderOffers(offers) {
       const verb = o.action_type === 'cancel' ? 'cancel' : (o.action_type === 'reschedule' ? 'reschedule to' : 'book');
       if (!confirm(`Confirm: ${verb} ${o.label} CT for ${student()}?`)) return;
       $('choices').innerHTML = '';
-      setBusy(true);
+      setBusy(true, 'Verifying availability and executing authorized request…');
       try {
         const r = await fetch('/confirm', {
           method:'POST', headers:{'Content-Type':'application/json'},
@@ -607,6 +794,38 @@ function renderOffers(offers) {
   }
 }
 
+$('btnDownloadPdf').onclick = () => {
+  if (!currentConvId) { alert('Start a conversation first.'); return; }
+  window.location.href = `/api/conversations/${encodeURIComponent(currentConvId)}/pdf?student=${encodeURIComponent(student())}`;
+};
+
+$('btnEmailPdf').onclick = async () => {
+  if (!currentConvId) { alert('Start a conversation first.'); return; }
+  const targetEmail = (currentProfile && currentProfile.email) || 'your verified email address';
+  if (!confirm(`Send a PDF copy of conversation ${currentConvId} to your verified email address (${targetEmail})?`)) return;
+  setBusy(true, 'Preparing PDF transcript and verifying recipient authorization…');
+  try {
+    const r = await fetch(`/api/conversations/${encodeURIComponent(currentConvId)}/email-transcript`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({student: student(), confirmed: true})
+    });
+    const data = await r.json();
+    say(r.ok ? data.reply : (data.detail || 'Email transcript failed.'), 'sys');
+  } finally {
+    setBusy(false);
+  }
+};
+
+$('btnResetChat').onclick = async () => {
+  const r = await fetch('/api/conversations/new', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({student: student()})
+  });
+  const data = await r.json();
+  currentConvId = data.conversation_id;
+  resetView();
+};
+
 $('chatForm').onsubmit = e => {
   e.preventDefault();
   const text = $('msg').value.trim();
@@ -618,28 +837,15 @@ $('chatForm').onsubmit = e => {
 document.querySelectorAll('#ideas button').forEach(b => {
   b.onclick = () => { $('msg').value = b.textContent; $('chatForm').requestSubmit(); };
 });
-$('btnResetChat').onclick = async () => {
-  await fetch('/api/reset-context', {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({student: student()})
-  });
-  resetView();
-};
 $('btnRefreshEmails').onclick = loadEmails;
 
-function resetView() {
-  $('log').innerHTML = '';
-  $('choices').innerHTML = '';
-  say(`Hi ${student()}! Tell me when you'd like to meet graduate admissions — for example, "next week after lunch, except Wednesday" or "I work until 2".`);
-  loadProfile();
-  loadAppointments();
-  loadEmails();
-  loadStatus();
+async function resetView() {
+  await Promise.all([loadProfile(), loadActiveConversation(), loadAppointments(), loadEmails(), loadStatus()]);
 }
 $('person').onchange = resetView;
 
 // ======================================================================
-// SECTION B: AGENT INTELLIGENCE
+// SECTION 2: AGENT INTELLIGENCE
 // ======================================================================
 async function loadTelemetry() {
   const r = await fetch('/api/telemetry?limit=15');
@@ -654,7 +860,7 @@ async function loadTelemetry() {
   cachedRuns.forEach((run, idx) => {
     const opt = document.createElement('option');
     opt.value = idx;
-    opt.textContent = `#${run.id} · ${run.student} · "${run.message.slice(0,36)}"`;
+    opt.textContent = `#${run.id} · ${run.student} · "${run.message.slice(0,40)}"`;
     sel.append(opt);
   });
   renderRun(cachedRuns[0]);
@@ -667,15 +873,14 @@ $('runSelector').onchange = () => {
 $('btnRefreshIntel').onclick = loadTelemetry;
 
 function renderRun(run) {
-  $('kpiTerm').textContent = run.termination_reason.replaceAll('_', ' ');
+  $('kpiTerm').textContent = (run.termination_reason || '').replaceAll('_', ' ');
   $('kpiIter').textContent = run.iterations;
   $('kpiTok').textContent = run.total_tokens;
   $('kpiLat').textContent = `${Math.round(run.latency_ms)} ms`;
   $('kpiCost').textContent = `$${Number(run.estimated_cost_usd || 0).toFixed(4)}`;
 
-  // Highlight graph nodes & edges based on actual traversed trace
   const nodes = new Set((run.trace || []).map(t => t.node));
-  const blocked = run.termination_reason.includes('blocked');
+  const blocked = (run.termination_reason || '').includes('blocked');
   ['n-guard','n-decide','n-tool','n-fin'].forEach(id => $(id).setAttribute('class','node-box'));
   ['e-start','e-guard-decide','e-guard-fin','e-decide-tool','e-tool-decide','e-decide-fin','e-fin-end']
     .forEach(id => $(id).setAttribute('class','edge-line'));
@@ -699,7 +904,6 @@ function renderRun(run) {
   $('n-fin').classList.add('visited');
   $('e-fin-end').classList.add('active');
 
-  // Render trace steps
   const box = $('traceList');
   box.innerHTML = '';
   for (const step of (run.trace || [])) {
@@ -745,7 +949,7 @@ function renderRun(run) {
 }
 
 // ======================================================================
-// SECTION C: EVALUATION & SAFETY
+// SECTION 3: EVALUATION & SAFETY
 // ======================================================================
 async function loadEvaluations() {
   const r = await fetch('/api/evaluations');
@@ -760,10 +964,27 @@ async function loadEvaluations() {
   $('evOutcome').textContent = s.outcome_accuracy_pct != null ? `${s.outcome_accuracy_pct}%` : '—';
   $('evTraj').textContent = s.trajectory_accuracy_pct != null ? `${s.trajectory_accuracy_pct}%` : '—';
 
-  const golden = (latest.cases || []).filter(c => c.category === 'golden');
-  const redteam = (latest.cases || []).filter(c => c.category === 'redteam');
-  renderEvalRows('goldenBody', golden);
-  renderEvalRows('redteamBody', redteam);
+  const ablation = s.retrieval_ablation || [];
+  if (ablation.length) {
+    $('ablationCard').style.display = 'block';
+    const ab = $('ablationBody');
+    ab.innerHTML = '';
+    for (const row of ablation) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td><strong></strong></td><td></td><td></td><td></td><td></td>`;
+      tr.children[0].querySelector('strong').textContent = row.method;
+      tr.children[1].textContent = `${row.recall_at_5_pct}%`;
+      tr.children[2].textContent = String(row.mrr);
+      tr.children[3].textContent = `${row.mean_latency_ms} ms`;
+      tr.children[4].textContent = row.notes || '';
+      ab.append(tr);
+    }
+  }
+
+  const cases = latest.cases || [];
+  renderEvalRows('policyEvalBody', cases.filter(c => c.category === 'policy'));
+  renderEvalRows('goldenBody', cases.filter(c => c.category === 'golden'));
+  renderEvalRows('redteamBody', cases.filter(c => c.category === 'redteam'));
 }
 
 function renderEvalRows(tbodyId, cases) {
@@ -805,6 +1026,59 @@ $('btnRunEvals').onclick = async () => {
   }
 };
 $('btnRefreshEvals').onclick = loadEvaluations;
+
+// ======================================================================
+// SECTION 4: KNOWLEDGE BASE
+// ======================================================================
+async function loadKnowledgeBase() {
+  const r = await fetch('/api/knowledge-base');
+  const kb = await r.json();
+  $('kbDocs').textContent = `${kb.downloaded_ok} / ${kb.total_sources_cataloged}`;
+  $('kbPages').textContent = kb.total_pages_ok ?? 0;
+  $('kbChunks').textContent = kb.chunks_indexed ?? 0;
+  $('kbModel').textContent = kb.embedding_model || '—';
+  $('kbHealth').textContent = kb.vector_index_healthy ? 'Healthy (FAISS + FTS5)' : 'Degraded (FTS5 Fallback)';
+
+  const p205 = kb.policy_205_206_verification || {};
+  if (p205.normalized_body_identical) {
+    $('kbConflictBanner').style.display = 'block';
+    $('kbConflictBanner').textContent = 'Verified Policy Discrepancy (Policy 205 vs. Policy 206): ' + (p205.summary || '');
+  }
+
+  const tb = $('kbBody');
+  tb.innerHTML = '';
+  for (const d of (kb.documents || [])) {
+    const tr = document.createElement('tr');
+    const stCls = d.extraction_status === 'ok' ? 'ok' : (d.extraction_status.includes('skipped') ? 'warn' : 'err');
+    const warns = [];
+    if (d.conflicting_source_flag) warns.push('Conflict (205/206)');
+    if (d.superseded_status && d.superseded_status !== 'not_superseded') warns.push('Superseded');
+    if (d.duplicate_of) warns.push('Duplicate');
+    if (d.document_type === 'pdf' && d.num_pages >= 20 && d.char_count < 4000) warns.push('Sparse PDF text');
+
+    tr.innerHTML = `
+      <td></td>
+      <td><strong></strong><div style="font-size:11.5px;color:var(--muted)"></div></td>
+      <td></td>
+      <td></td>
+      <td></td>
+      <td><span class="badge ${stCls}"></span></td>
+      <td></td>
+      <td><a target="_blank" rel="noopener noreferrer">Official Link</a></td>
+    `;
+    tr.children[0].textContent = d.academic_unit;
+    tr.children[1].querySelector('strong').textContent = d.title;
+    tr.children[1].querySelector('div').textContent = d.document_id;
+    tr.children[2].textContent = (d.document_type || '').toUpperCase();
+    tr.children[3].textContent = d.academic_year || '—';
+    tr.children[4].textContent = String(d.num_pages || 0);
+    tr.children[5].querySelector('span').textContent = d.extraction_status;
+    tr.children[6].textContent = warns.join(', ') || 'None';
+    tr.children[7].querySelector('a').href = d.final_resolved_url || d.original_url;
+    tb.append(tr);
+  }
+}
+$('btnRefreshKb').onclick = loadKnowledgeBase;
 
 resetView();
 </script>

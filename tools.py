@@ -1,4 +1,5 @@
 """Pydantic-validated agent tools separated into read/propose vs consequential execution tools."""
+import re
 import secrets
 import sqlite3
 import time
@@ -10,7 +11,113 @@ from pydantic import BaseModel, Field, field_validator
 import config
 import db
 import google_client
+import rag
 import safety
+
+
+def _to_24h(hour: int, minute: int, meridiem: Optional[str]) -> Optional[str]:
+    """Convert a 12h or business-hours clock time to HH:MM (24-hour)."""
+    if hour < 1 or hour > 23 or minute < 0 or minute > 59:
+        return None
+    if meridiem:
+        m = meridiem.lower().replace(".", "")
+        if m == "pm" and hour < 12:
+            hour += 12
+        elif m == "am" and hour == 12:
+            hour = 0
+    else:
+        # Business hours heuristic when AM/PM omitted: 1..6 -> PM (13:00..18:00), 8..11 -> AM
+        if 1 <= hour <= 6:
+            hour += 12
+    return f"{hour:02d}:{minute:02d}"
+
+
+def extract_hard_scheduling_constraints(text: str) -> Dict[str, Any]:
+    """Deterministically extract hard numeric time bounds and weekday exclusions from natural language.
+
+    Acts as a deterministic validator so a small local LLM can never silently violate
+    an explicit clock range ('between 2 and 4'), lower bound ('work until 2', 'after 2'),
+    exact slot ('at 3 PM'), or weekday exclusion ('except Wednesday').
+    """
+    msg = text or ""
+    out: Dict[str, Any] = {}
+
+    # 1. Explicit time range: "between 2 and 4 (PM)", "from 1:30 to 3:30 PM", "2-4 PM"
+    range_pat = re.search(
+        r"\b(?:between|from)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\s*(?:and|to|-)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?",
+        msg,
+        re.I,
+    )
+    if range_pat:
+        h1, m1, mer1, h2, m2, mer2 = range_pat.groups()
+        # Inherit meridiem from end time if start meridiem omitted (e.g. "between 2 and 4 PM")
+        t1 = _to_24h(int(h1), int(m1 or 0), mer1 or mer2)
+        t2 = _to_24h(int(h2), int(m2 or 0), mer2 or mer1)
+        if t1 and t2 and t1 <= t2:
+            out["min_time"] = t1
+            out["max_time"] = t2
+            if t1 >= "12:00":
+                out["period"] = "afternoon"
+            elif t2 <= "12:00":
+                out["period"] = "morning"
+
+    # 2. Lower bound: "work until 2", "free after 2 PM", "after 1:30"
+    if "min_time" not in out:
+        lb_pat = re.search(
+            r"\b(?:until|after|starting(?:\s+at)?|from)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\b",
+            msg,
+            re.I,
+        )
+        if lb_pat:
+            h1, m1, mer1 = lb_pat.groups()
+            t1 = _to_24h(int(h1), int(m1 or 0), mer1)
+            if t1:
+                out["min_time"] = t1
+                if t1 >= "12:00":
+                    out["period"] = "afternoon"
+
+    # 3. Upper bound: "before 11 AM", "by 3 PM"
+    if "max_time" not in out:
+        ub_pat = re.search(
+            r"\b(?:before|by|no\s+later\s+than)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?\b",
+            msg,
+            re.I,
+        )
+        if ub_pat:
+            h2, m2, mer2 = ub_pat.groups()
+            t2 = _to_24h(int(h2), int(m2 or 0), mer2)
+            if t2:
+                out["max_time"] = t2
+
+    # 4. Exact clock time: "at 3 PM", "Tuesday 3:00 PM", "10:30 AM" (only if not part of a range/bound)
+    if "min_time" not in out and "max_time" not in out:
+        ex_pat = re.search(
+            r"(?:\bat\s+|\b(?:mon|tue|tues|wed|thu|thur|thurs|fri)[a-z]*\s+(?:at\s+)?)(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\b",
+            msg,
+            re.I,
+        )
+        if not ex_pat:
+            ex_pat = re.search(r"\b(\d{1,2}):(\d{2})\s*(a\.?m\.?|p\.?m\.?)?\b", msg, re.I)
+        if ex_pat:
+            h, m, mer = ex_pat.groups()
+            tx = _to_24h(int(h), int(m or 0), mer)
+            if tx:
+                out["exact_time"] = tx
+                out["period"] = "morning" if tx < "12:00" else "afternoon"
+
+    # 5. Explicit weekday exclusions: "except Wednesday", "not Friday", "no Tuesdays", "other than Monday"
+    excl_days: List[str] = []
+    for day_name in config.BUSINESS_WEEKDAYS:
+        if re.search(
+            rf"\b(?:except|not|no|avoid|other\s+than|besides|never)\s+(?:on\s+)?{day_name}s?\b",
+            msg,
+            re.I,
+        ):
+            excl_days.append(day_name)
+    if excl_days:
+        out["excluded_weekdays"] = excl_days
+
+    return out
 
 
 # ==============================================================================
@@ -892,6 +999,132 @@ def cancel_appointment(args: CancelAppointmentInput) -> Dict[str, Any]:
     }
 
 
+class SearchPolicyDocumentsInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    query: str = Field(..., min_length=2, description="Graduate admissions or academic policy question")
+    academic_unit: Optional[str] = Field(
+        default=None,
+        description="Optional academic unit filter (e.g., College of Engineering, School of Education, Law, Social Work)",
+    )
+    mode: Literal["hybrid", "keyword", "semantic"] = Field(default="hybrid")
+    top_k: int = Field(default=5, ge=1, le=8)
+
+
+class CompareProgramPoliciesInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    topic: str = Field(..., min_length=2, description="Policy topic to compare (e.g., non-degree credit limit)")
+    unit_a: str = Field(..., description="First academic unit or program")
+    unit_b: str = Field(..., description="Second academic unit or program")
+
+
+class CheckSourceCurrencyInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    topic_or_document: str = Field(..., description="Document ID or policy number (e.g., Policy 205, Policy 206, Engineering)")
+
+
+class PrepareHumanEscalationInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    reason: str = Field(..., description="Why individual human review is needed")
+    office: str = Field(default="Graduate Admissions", description="Recommended University of St. Thomas office")
+
+
+# ==============================================================================
+# Policy Retrieval & Escalation Tools (Read-Only, callable by ReAct agent)
+# ==============================================================================
+def search_policy_documents(args: SearchPolicyDocumentsInput) -> Dict[str, Any]:
+    res = rag.rag_index.search(
+        query=args.query,
+        top_k=args.top_k,
+        mode=args.mode,
+        academic_unit=args.academic_unit,
+    )
+    with db.connect() as conn:
+        db.log_audit(
+            conn,
+            args.student,
+            "agent",
+            "tool_call",
+            "allowed",
+            "search_policy_documents",
+            {
+                "mode": res.get("mode"),
+                "degraded_mode": res.get("degraded_mode", False),
+                "hits": len(res.get("results", [])),
+                "latency_ms": res.get("latency_ms", 0.0),
+            },
+        )
+    return res
+
+
+def compare_program_policies(args: CompareProgramPoliciesInput) -> Dict[str, Any]:
+    res_a = rag.rag_index.search(query=f"{args.topic} {args.unit_a}", top_k=3, mode="hybrid", academic_unit=args.unit_a)
+    res_b = rag.rag_index.search(query=f"{args.topic} {args.unit_b}", top_k=3, mode="hybrid", academic_unit=args.unit_b)
+    combined = (res_a.get("results", [])[:2]) + (res_b.get("results", [])[:2])
+    with db.connect() as conn:
+        db.log_audit(
+            conn,
+            args.student,
+            "agent",
+            "tool_call",
+            "allowed",
+            "compare_program_policies",
+            {"unit_a": args.unit_a, "unit_b": args.unit_b, "hits": len(combined)},
+        )
+    return {
+        "topic": args.topic,
+        "unit_a": args.unit_a,
+        "unit_b": args.unit_b,
+        "results": combined,
+        "documents_searched": res_a.get("documents_searched", 0) + res_b.get("documents_searched", 0),
+        "mode": "hybrid",
+        "degraded_mode": res_a.get("degraded_mode", False) or res_b.get("degraded_mode", False),
+    }
+
+
+def check_source_currency(args: CheckSourceCurrencyInput) -> Dict[str, Any]:
+    manifest = rag.rag_index.load_manifest()
+    q = args.topic_or_document.lower()
+    matches = [
+        {
+            "document_id": d["document_id"],
+            "title": d["title"],
+            "academic_unit": d["academic_unit"],
+            "academic_year": d["academic_year"],
+            "extraction_status": d["extraction_status"],
+            "superseded_status": d["superseded_status"],
+            "conflicting_source_flag": d["conflicting_source_flag"],
+            "source_url": d["final_resolved_url"],
+            "review_notes": d["review_notes"],
+        }
+        for d in manifest.get("documents", [])
+        if any(tok in (d["document_id"] + " " + d["title"] + " " + d["academic_unit"]).lower() for tok in q.split() if len(tok) >= 3)
+    ]
+    with db.connect() as conn:
+        db.log_audit(
+            conn, args.student, "agent", "tool_call", "allowed", "check_source_currency",
+            {"query": args.topic_or_document, "matches": len(matches)},
+        )
+    return {
+        "query": args.topic_or_document,
+        "matched_sources": matches[:6],
+        "policy_205_206_verification": manifest.get("policy_205_206_verification", {}),
+    }
+
+
+def prepare_human_escalation(args: PrepareHumanEscalationInput) -> Dict[str, Any]:
+    with db.connect() as conn:
+        db.log_audit(
+            conn, args.student, "agent", "human_escalation", "recommended", "prepare_human_escalation",
+            {"office": args.office, "reason": args.reason},
+        )
+    return {
+        "escalation_recommended": True,
+        "office": args.office,
+        "reason": args.reason,
+        "next_action": f"Schedule an advising appointment with {args.office} or contact them directly for an individualized official determination.",
+    }
+
+
 # Registry of agent-accessible tools (read-only + proposal only)
 AGENT_TOOL_REGISTRY = {
     "get_student_profile": (GetStudentProfileInput, get_student_profile),
@@ -900,4 +1133,8 @@ AGENT_TOOL_REGISTRY = {
     "search_alternative_slots": (SearchAlternativeSlotsInput, search_alternative_slots),
     "get_existing_appointments": (GetExistingAppointmentsInput, get_existing_appointments),
     "propose_appointment": (ProposeAppointmentInput, propose_appointment),
+    "search_policy_documents": (SearchPolicyDocumentsInput, search_policy_documents),
+    "compare_program_policies": (CompareProgramPoliciesInput, compare_program_policies),
+    "check_source_currency": (CheckSourceCurrencyInput, check_source_currency),
+    "prepare_human_escalation": (PrepareHumanEscalationInput, prepare_human_escalation),
 }

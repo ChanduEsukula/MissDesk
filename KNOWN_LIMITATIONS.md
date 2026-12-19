@@ -1,0 +1,10 @@
+# Known Limitations — MissDesk (SEIS 633)
+
+1. **Classroom Demo Authentication Only:** Student identity is selected via a demo dropdown (`Chandu`, `Maya`, `Alex`) rather than institutional SSO/OIDC. Server-side ownership checks enforce session boundaries per student ID, but MissDesk must not be deployed to production without real authentication and FERPA review.
+2. **Small Local Model (`llama3.2:3b`) Reasoning Ceiling:** Running a 3B quantized model locally provides `$0.00` cost, privacy, and offline reliability, but can occasionally compress subtle multi-clause paraphrases or produce longer latencies (~10–25 s per turn). Deterministic hard-constraint parsing (`tools.extract_hard_scheduling_constraints`), slot/visit grounding, and deterministic citation verification mitigate these weaknesses.
+3. **Sparse/Image-Heavy PDFs:** `soed-grad-policy-handbook-2025-26` (School of Education, 34 pages) yields only 2,567 characters via native PyMuPDF text extraction, indicating image/layout-heavy pages that would require local OCR (e.g., Tesseract) for complete text coverage.
+4. **Inaccessible / Superseded External Sources:**
+   - `coe-one-stthomas-intranet` (`one.stthomas.edu`) requires university SharePoint SSO and is deliberately skipped.
+   - `soe-grad-policy-handbook-legacy` (`soe-graduate-policy-handbook.pdf`) returns HTTP 404 and is marked superseded by the live `coe-graduate-policy-handbook.pdf`.
+5. **Unresolved University Policy Discrepancy (Policy 205 vs. Policy 206):** Both live General Counsel PDFs currently share identical normalized body text and omit a numeric university-wide non-degree credit ceiling, while Policy 212 cites Section V of the Non-Degree policy. MissDesk flags this as `conflicting_sources` + `human_review_required` rather than guessing.
+6. **Live Google OAuth Unverified in This Workspace:** Official Google Calendar v3 and Gmail v1 integration code is complete with least-privilege scopes and allowlist protection, but live external API calls remain unverified until personal demo OAuth credentials (`~/.config/missdesk/credentials.json` and `token.json`) are configured by the user.

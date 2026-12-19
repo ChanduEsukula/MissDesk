@@ -90,11 +90,32 @@ CREATE TABLE IF NOT EXISTS context (
     updated_at REAL NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS conversations (
+    conversation_id TEXT PRIMARY KEY,
+    student TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT 'Admissions Conversation',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT,
     student TEXT NOT NULL,
     role TEXT NOT NULL,
     content TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS transcript_emails (
+    idempotency_key TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    student TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    status TEXT NOT NULL,
+    message_id TEXT,
+    provider TEXT,
     created_at REAL NOT NULL
 );
 
@@ -190,6 +211,12 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
     if ctx_cols and "constraints_json" not in ctx_cols:
         conn.execute("ALTER TABLE context ADD COLUMN constraints_json TEXT NOT NULL DEFAULT '{}'")
         conn.execute("ALTER TABLE context ADD COLUMN updated_at REAL NOT NULL DEFAULT 0")
+
+    msg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()}
+    if msg_cols and "conversation_id" not in msg_cols:
+        conn.execute("ALTER TABLE messages ADD COLUMN conversation_id TEXT")
+    if msg_cols and "metadata_json" not in msg_cols:
+        conn.execute("ALTER TABLE messages ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'")
 
 
 def _seed_students(conn: sqlite3.Connection) -> None:
@@ -333,19 +360,102 @@ def update_student_preferences(
     return prefs
 
 
-def append_message(conn: sqlite3.Connection, student_id: str, role: str, content: str) -> None:
+def create_conversation(conn: sqlite3.Connection, student_id: str, title: str = "Admissions Conversation") -> str:
+    import secrets
+
+    conv_id = f"MD-{datetime.now(config.CENTRAL).strftime('%Y%m%d')}-{secrets.token_hex(4).upper()}"
+    now = time.time()
     conn.execute(
-        "INSERT INTO messages (student, role, content, created_at) VALUES (?, ?, ?, ?)",
-        (student_id, role, content, time.time()),
+        "INSERT INTO conversations (conversation_id, student, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        (conv_id, student_id, title, now, now),
     )
+    return conv_id
 
 
-def get_recent_messages(conn: sqlite3.Connection, student_id: str, limit: int = 8) -> List[Dict[str, Any]]:
+def get_or_create_active_conversation(conn: sqlite3.Connection, student_id: str) -> Dict[str, Any]:
+    row = conn.execute(
+        "SELECT * FROM conversations WHERE student = ? ORDER BY updated_at DESC LIMIT 1",
+        (student_id,),
+    ).fetchone()
+    if row:
+        return dict(row)
+    conv_id = create_conversation(conn, student_id)
+    row = conn.execute("SELECT * FROM conversations WHERE conversation_id = ?", (conv_id,)).fetchone()
+    return dict(row)
+
+
+def get_conversation_by_id(conn: sqlite3.Connection, conversation_id: str) -> Optional[Dict[str, Any]]:
+    row = conn.execute(
+        "SELECT * FROM conversations WHERE conversation_id = ?",
+        (conversation_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def list_student_conversations(conn: sqlite3.Connection, student_id: str, limit: int = 10) -> List[Dict[str, Any]]:
     rows = conn.execute(
-        "SELECT role, content, created_at FROM messages WHERE student = ? ORDER BY id DESC LIMIT ?",
+        "SELECT * FROM conversations WHERE student = ? ORDER BY updated_at DESC LIMIT ?",
         (student_id, limit),
     ).fetchall()
-    return [dict(r) for r in reversed(rows)]
+    return [dict(r) for r in rows]
+
+
+def append_message(
+    conn: sqlite3.Connection,
+    student_id: str,
+    role: str,
+    content: str,
+    conversation_id: Optional[str] = None,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> str:
+    if not conversation_id:
+        conv = get_or_create_active_conversation(conn, student_id)
+        conversation_id = conv["conversation_id"]
+    now = time.time()
+    conn.execute(
+        "INSERT INTO messages (conversation_id, student, role, content, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (conversation_id, student_id, role, content, json.dumps(metadata or {}), now),
+    )
+    conn.execute("UPDATE conversations SET updated_at = ? WHERE conversation_id = ?", (now, conversation_id))
+    return conversation_id
+
+
+def get_recent_messages(
+    conn: sqlite3.Connection, student_id: str, limit: int = 8, conversation_id: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    if conversation_id:
+        rows = conn.execute(
+            "SELECT id, conversation_id, role, content, metadata_json, created_at FROM messages "
+            "WHERE student = ? AND conversation_id = ? ORDER BY id DESC LIMIT ?",
+            (student_id, conversation_id, limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT id, conversation_id, role, content, metadata_json, created_at FROM messages "
+            "WHERE student = ? ORDER BY id DESC LIMIT ?",
+            (student_id, limit),
+        ).fetchall()
+    out = []
+    for r in reversed(rows):
+        d = dict(r)
+        d["metadata"] = json.loads(d.pop("metadata_json") or "{}")
+        out.append(d)
+    return out
+
+
+def get_full_conversation_messages(conn: sqlite3.Connection, conversation_id: str, student_id: str) -> List[Dict[str, Any]]:
+    """Return the COMPLETE chronological conversation for PDF transcript export (not capped to LLM context window)."""
+    rows = conn.execute(
+        "SELECT id, conversation_id, role, content, metadata_json, created_at FROM messages "
+        "WHERE conversation_id = ? AND student = ? ORDER BY id ASC",
+        (conversation_id, student_id),
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["metadata"] = json.loads(d.pop("metadata_json") or "{}")
+        out.append(d)
+    return out
 
 
 def get_active_visits(conn: sqlite3.Connection, student_id: str) -> List[Dict[str, Any]]:
