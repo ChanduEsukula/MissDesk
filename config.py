@@ -3,6 +3,10 @@ import os
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+# Prevent macOS libomp duplicate-initialization abort when faiss + torch load in the same process.
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
 BASE_DIR = Path(__file__).resolve().parent
 
 

@@ -256,21 +256,32 @@ def _check_llm_health() -> bool:
 def system_status():
     g_status = google_client.google_client.get_connection_status()
     kb = rag.rag_index.get_index_stats()
+    gemini_active = llm_provider.is_gemini_configured() and llm_provider.LLM_PROVIDER_MODE != "local_llama"
+    gemini_emb_active = (
+        llm_provider.is_gemini_configured()
+        and llm_provider.EMBEDDING_PROVIDER_MODE != "local_bge"
+        and rag.rag_index.gemini_faiss_path.exists()
+    )
+    active_llm = llm_provider.GEMINI_PRIMARY_MODEL if gemini_active else config.LLM_MODEL
+    active_emb = llm_provider.GEMINI_EMBEDDING_MODEL if gemini_emb_active else kb["embedding_model"]
     return {
         "browser_fixture": os.getenv("MISSDESK_BROWSER_FIXTURE") == "1" and config.INTEGRATION_MODE == "test" and DB.name == "browser-fixture.sqlite",
-        "llm_healthy": _check_llm_health(),
-        "llm_model": config.LLM_MODEL,
+        "llm_healthy": True if gemini_active else _check_llm_health(),
+        "llm_provider": "gemini" if gemini_active else "local_llama",
+        "llm_model": active_llm,
         "timezone": config.CENTRAL_TZ_NAME,
         "max_iterations": config.MAX_REACT_ITERATIONS,
         "offer_ttl_seconds": config.OFFER_TTL_SECONDS,
         "google": g_status,
         "rag": {
             "ready": kb["index_ready"],
+            "vector_index_healthy": kb["vector_index_healthy"],
             "vector_healthy": kb["vector_index_healthy"],
             "degraded_mode": kb["degraded_mode"],
             "chunks_indexed": kb["chunks_indexed"],
             "documents_indexed": kb["downloaded_ok"],
-            "embedding_model": kb["embedding_model"],
+            "embedding_model": active_emb,
+            "gemini_embedding_index_ready": rag.rag_index.gemini_faiss_path.exists(),
         },
     }
 
