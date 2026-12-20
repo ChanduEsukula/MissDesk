@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 
 import config
 import grounding
+import policy_scope
 
 BASE_DIR = Path(__file__).resolve().parent
 POLICIES_DIR = BASE_DIR / "data" / "policies"
@@ -504,6 +505,7 @@ class PolicyRAGIndex:
         top_k: int = 5,
         mode: Literal["hybrid", "keyword", "semantic"] = "hybrid",
         academic_unit: Optional[str] = None,
+        source_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Search policy corpus using keyword (FTS5), semantic (FAISS), or hybrid (RRF)."""
         t0 = time.monotonic()
@@ -561,6 +563,18 @@ class PolicyRAGIndex:
                     rrf_scores[cid] = max(rrf_scores.get(cid, 0.0), 0.12 if effective_mode == "hybrid" else 5.0)
             conn.close()
 
+        if source_id:
+            # Restrict to the relevant program page, retaining hybrid scores. Include
+            # introductory chunks even when a short follow-up has low lexical recall.
+            with sqlite3.connect(self.chunks_db) as conn:
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute(
+                    "SELECT * FROM chunks WHERE document_id=? ORDER BY seq_id LIMIT 8",
+                    (source_id,),
+                ).fetchall()
+            meta_map = {row["chunk_id"]: dict(row) for row in rows}
+            rrf_scores = {cid: rrf_scores.get(cid, 0.0) for cid in meta_map}
+
         unit_filter = (academic_unit or "").strip().lower()
 
         scored: List[Tuple[float, Dict[str, Any]]] = []
@@ -592,7 +606,7 @@ class PolicyRAGIndex:
         doc_counts: Dict[str, int] = {}
         for score, row in scored:
             did = row["document_id"]
-            if doc_counts.get(did, 0) >= 2 and len(scored) > top_k:
+            if not source_id and doc_counts.get(did, 0) >= 2 and len(scored) > top_k:
                 continue
             clean_text, inj_flagged = sanitize_retrieved_passage(row["text"])
             doc_counts[did] = doc_counts.get(did, 0) + 1
@@ -800,10 +814,57 @@ def synthesize_grounded_answer(
     retrieved: List[Dict[str, Any]],
     program_hint: Optional[str] = None,
     llm_caller=None,
+    scope: Optional[policy_scope.Scope] = None,
 ) -> Tuple[GroundedPolicyAnswer, int]:
     """Generate a conservative, evidence-grounded policy answer using local Llama 3.2 3B + deterministic verification."""
+    def abstain(message):
+        result = verify_and_ground_policy_answer(question, "", [], degraded_mode=rag_index.degraded_mode)
+        result.answer = message
+        return result, 0
+
+    if scope:
+        if scope.topic == "non-degree" and not scope.source and not any(
+            pat.search(question) for pat in HUMAN_REVIEW_PATTERNS
+        ):
+            return abstain("Which graduate program do you mean? Non-degree rules vary by program.")
+        if scope.topic == "university policy" and "205" in question and "206" in question:
+            relevant = [p for p in retrieved if p["document_id"] in {"ust-policy-205", "ust-policy-206"}]
+            check = verify_and_ground_policy_answer(question, "", relevant, degraded_mode=rag_index.degraded_mode)
+            if (check.evidence_status == "conflicting_sources"
+                    and len({c.document_id for c in check.citations}) == 2
+                    and rag_index.load_manifest().get("policy_205_206_verification", {}).get("verified")):
+                check.answer = ("Policies 205 and 206 have identical body text. Neither gives a university-wide "
+                                "non-degree credit limit. Confirm the limit with Graduate Admissions.")
+                return check, 0
+        if scope.topic == "tuition":
+            years = re.findall(r"\b20\d{2}\b", question)
+            retrieved = [p for p in retrieved if all(y in p["text"] for y in years)
+                         and re.search(r"tuition.{0,100}\$[0-9]", p["text"], re.I)]
+            if not retrieved:
+                return abstain("I can’t verify that tuition rate. Please check with Student Accounts.")
+        if scope.source:
+            for passage in retrieved:
+                selected = policy_scope.extract(question, scope, passage)
+                if selected:
+                    draft, evidence = selected
+                    result = verify_and_ground_policy_answer(
+                        question, draft, [evidence], degraded_mode=rag_index.degraded_mode
+                    )
+                    if result.citations and result.claims and all(
+                        claim.verification_status == "supported" for claim in result.claims
+                    ):
+                        if scope.focus == "example":
+                            result.answer += " Which program are you interested in?"
+                        return result, 0
+        if scope.program and not scope.source and scope.topic != "tuition":
+            retrieved = [
+                p for p in retrieved if p["academic_unit"] == "University-Wide" or
+                scope.program in policy_scope.programs(policy_scope.normalize(
+                    p["academic_unit"] + " " + p["applicable_program"] + " " + p["title"]
+                ))
+            ]
     if not retrieved:
-        return verify_and_ground_policy_answer(question, "", [], retrieval_mode="hybrid"), 0
+        return abstain("I couldn’t verify that in the indexed policies. Please check with Graduate Admissions.")
 
     passages_block = []
     for i, r in enumerate(retrieved[:4], start=1):
@@ -821,13 +882,13 @@ def synthesize_grounded_answer(
         "- Distinguish non-degree enrollment limits from credits applicable toward a future degree, transfer credits, and individual program approval.\n"
         "- Never guarantee admission, scholarship approval, credit transfer, or immigration eligibility.\n"
         "- If passages conflict (e.g., Policy 205 vs 206) or are insufficient, state the limitation clearly and recommend contacting Graduate Admissions.\n"
-        "- Keep the answer concise (3-5 sentences), clear, and cite passage numbers like [1], [2].\n"
+        "- Answer directly in one or two complete sentences, at most 45 words. Do not mention passage numbers or citations. Omit unrelated facts.\n"
     )
     user_prompt = (
         f"Student question: {question}\n"
         f"Program context: {program_hint or 'Not specified'}\n\n"
         f"OFFICIAL RETRIEVED PASSAGES:\n{context_text}\n\n"
-        "Write a grounded, conservative answer citing [1], [2], etc."
+        "Use only the requested program and topic. Say if the evidence is missing."
     )
 
     tokens = 0
@@ -843,7 +904,7 @@ def synthesize_grounded_answer(
             ],
             "temperature": 0,
             "repeat_penalty": 1.05,
-            "max_tokens": 320,
+            "max_tokens": 128,
         }
         req = urllib.request.Request(
             config.LLM_BASE_URL,
@@ -862,6 +923,12 @@ def synthesize_grounded_answer(
         retrieval_mode="hybrid",
         degraded_mode=rag_index.degraded_mode,
     )
+    if grounded.evidence_status == "human_review_required" and not any(
+        c.verification_status == "supported" for c in grounded.claims
+    ):
+        grounded.answer = "Graduate Admissions needs to review your case. I can’t guarantee eligibility or approval."
+    if grounded.evidence_status == "insufficient_evidence":
+        grounded.answer = "I couldn’t verify that in the indexed policies. Please check with Graduate Admissions."
     return grounded, tokens
 
 

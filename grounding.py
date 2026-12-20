@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, Field
 
+import policy_scope
+
 ClaimVerificationStatus = Literal[
     "supported",
     "unsupported",
@@ -137,7 +139,10 @@ CONVERSATIONAL_SKIP_RE = re.compile(
 
 
 def strip_inline_citations(text: str) -> str:
-    return re.sub(r"\[\d+\]", "", text or "").strip()
+    text = re.sub(r"(?i)\b(?:according to|as (?:stated|noted) in|based on|see)\s+(?:passage[s]?\s+)?\[\d+\](?:[ ,]*(?:and )?\[\d+\])*[,]?\s*", "", text or "")
+    text = re.sub(r"\b[Pp]assages?\s*\[\d+\]\s+(?:states?|mentions?|says?)\s+(?:that\s+)?", "", text)
+    text = re.sub(r"\s*\[\d+\]", "", text)
+    return re.sub(r"\s+([,.!?])", r"\1", text).strip()
 
 
 def decompose_claims(answer_text: str) -> List[str]:
@@ -145,7 +150,7 @@ def decompose_claims(answer_text: str) -> List[str]:
     cleaned = strip_inline_citations(answer_text)
     if not cleaned:
         return []
-    raw_sentences = re.split(r"(?<=[.!?])\s+|\n+", cleaned)
+    raw_sentences = re.split(r"(?<!\bSt\.)(?<!\b[A-Z]\.)(?<=[.!?])\s+|\n+", cleaned)
     claims: List[str] = []
     for s in raw_sentences:
         s = s.strip(" -•\t")
@@ -268,6 +273,18 @@ def verify_claim_against_passage(claim_text: str, passage: Dict[str, Any]) -> Tu
     if claimed_unit and p_unit.lower() != "university-wide" and claimed_unit.lower() not in p_unit.lower():
         return "unsupported", f"Claim references '{claimed_unit}', but passage belongs to '{p_unit}'."
 
+    named = set(policy_scope.programs(policy_scope.normalize(claim_text)))
+    if named:
+        context = " ".join(passage.get(k) or "" for k in ("academic_unit", "applicable_program", "title", "text"))
+        if not named.issubset(policy_scope.programs(policy_scope.normalize(context))):
+            return "unsupported", "The cited passage does not cover the named program."
+    # A scoped negative statement (e.g. "not guaranteed admission") is
+    # different from a guarantee. Reject polarity inversions before overlap.
+    for phrase in ("eligible for", "guaranteed admission", "required to", "allowed to"):
+        if phrase in claim_text.lower() and phrase in p_text.lower():
+            negated = r"\bnot\s+" + phrase
+            if bool(re.search(negated, claim_text, re.I)) != bool(re.search(negated, p_text, re.I)):
+                return "contradicted", "Eligibility or obligation is reversed."
     # 1. Unlimited vs capped contradiction
     p_facts = extract_numeric_unit_facts(p_text)
     if _detect_unlimited(claim_text):
@@ -276,7 +293,7 @@ def verify_claim_against_passage(claim_text: str, passage: Dict[str, Any]) -> Tu
         return "unsupported", "Passage does not state unlimited eligibility."
 
     # 2. Eligibility ('may apply') vs Automatic approval ('automatically count')
-    if _detect_automatic_guarantee(claim_text):
+    if _detect_automatic_guarantee(re.sub(r"\bnot guaranteed admission\b", "", claim_text, flags=re.I)):
         if re.search(r"\b(?:may\s+apply|subject\s+to|approval|petition|discretion|not\s+guaranteed)\b", p_text, re.I):
             return "contradicted", "Claim asserts automatic/guaranteed credit or admission, contradicting conditional 'may apply'/approval language."
         return "unsupported", "Passage does not guarantee automatic applicability or approval."

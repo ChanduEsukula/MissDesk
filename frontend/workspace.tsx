@@ -549,9 +549,9 @@ function Session({
                           (meta.evidence_status &&
                             meta.evidence_status !== "source_backed")) && (
                           <p className="warn">
-                            Check this answer with Graduate Admissions before
-                            relying on it. Some claims may be incorrect or
-                            incomplete.
+                            {meta.evidence_status === "human_review_required"
+                              ? "Confirm your individual case with Graduate Admissions."
+                              : "Some claims may be incomplete. Check with Graduate Admissions."}
                           </p>
                         )}
                         <p>{m.content}</p>
@@ -574,9 +574,12 @@ function Session({
                           </button>
                         ))}
                         {meta.limitations?.length > 0 && (
-                          <p className="note warn">
-                            {meta.limitations.join(" ")}
-                          </p>
+                          <details>
+                            <summary>Evidence notes</summary>
+                            <p className="note warn">
+                              {meta.limitations.join(" ")}
+                            </p>
+                          </details>
                         )}
                         <div className="row">
                           <button

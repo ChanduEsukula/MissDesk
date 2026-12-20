@@ -14,6 +14,7 @@ from pydantic import ValidationError
 import config
 import db
 import rag
+import policy_scope
 import safety
 import tools
 
@@ -246,7 +247,7 @@ def _build_system_prompt(state: AgentState) -> str:
         "- propose_appointment: ALWAYS call after finding open slots (or a visit to cancel/reschedule) to create human-approval buttons.\n\n"
         "REACT EXAMPLES:\n"
         "1) Policy question ('Can I take a graduate class without joining a degree program?', 'What does Policy 205 say?'):\n"
-        "   - Step 1: action='call_tool', tool_name='search_policy_documents', policy_query='non-degree graduate course limit', academic_unit=''.\n"
+        "   - Step 1: action='call_tool', tool_name='search_policy_documents', policy_query=the student's actual question, retaining the topic and program.\n"
         "2) Scheduling request ('Monday afternoon?', 'I need a slot between 2 and 4 PM'):\n"
         "   - Step 1: check_calendar_availability -> Step 2: propose_appointment (or search_alternative_slots if conflict_detected=true).\n"
         "3) Lookup ('What did I book?'): get_existing_appointments -> respond.\n"
@@ -344,16 +345,12 @@ def _build_tool_args(tool_name: str, step: Dict[str, Any], state: AgentState) ->
     if tool_name == "get_existing_appointments":
         return {"student": student}
     if tool_name == "search_policy_documents":
-        q = _clean_str(step.get("policy_query")) or state["message"]
-        # Preserve any explicit Policy NNN identifiers from the original user message
-        orig_policies = re.findall(r"\bpolicy\s*#?\s*\d{3}\b", state["message"], re.I)
-        for ptag in orig_policies:
-            if ptag.lower() not in q.lower():
-                q = f"{ptag} {q}"
+        scope = policy_scope.resolve(state["message"], state["recent_messages"])
         return {
             "student": student,
-            "query": q,
-            "academic_unit": _clean_str(step.get("academic_unit")),
+            "query": scope.query(state["message"]),
+            "academic_unit": scope.program or None,
+            "source_id": scope.source or None,
             "mode": "hybrid",
             "top_k": 5,
         }
@@ -615,6 +612,22 @@ def reason_and_decide(state: AgentState) -> Dict[str, Any]:
     # Contextual tool scoping: narrow tool_name enum when intent is clearly scheduling vs policy
     # to improve Llama 3.2 3B reliability while preserving full 10-tool schema for mixed turns.
     step_schema = _select_contextual_schema(state["message"], state["observations"])
+    scope = policy_scope.resolve(state["message"], state["recent_messages"])
+    scoped_search = scope.topic and not state["observations"] and not re.search(
+        r"\b(?:compare|latest|current version|last updated|escalate|speak with|contact|human)\b",
+        state["message"], re.I,
+    )
+    if scoped_search:
+        # Avoid generating irrelevant calendar fields or saving invented time preferences.
+        step_schema = {
+            "type": "object",
+            "properties": {
+                "tool_name": {"type": "string", "enum": ["search_policy_documents", "prepare_human_escalation"]},
+                "policy_query": REACT_STEP_SCHEMA["properties"]["policy_query"],
+            },
+            "required": ["tool_name", "policy_query"],
+            "additionalProperties": False,
+        }
     try:
         step, tokens = _call_local_llama(msgs, step_schema)
     except Exception as exc:
@@ -629,6 +642,8 @@ def reason_and_decide(state: AgentState) -> Dict[str, Any]:
     total_tokens = state["total_tokens"] + tokens
     tool_name = step.get("tool_name", "none")
     action = step.get("action", "respond")
+    if scoped_search and tool_name == "none":
+        tool_name = "search_policy_documents"
     # Whenever the model selects a valid tool (duplicate-call guard below prevents loops), execute it.
     if tool_name != "none":
         action = "call_tool"
@@ -841,10 +856,12 @@ def execute_tool(state: AgentState) -> Dict[str, Any]:
                     else "Insufficient evidence in indexed policies.",
                     45,
                 )
+            scope = policy_scope.resolve(state["message"], state["recent_messages"])
             grounded, synth_tokens = rag.synthesize_grounded_answer(
+                scope=scope if tool_name == "search_policy_documents" else None,
                 question=state["message"],
                 retrieved=retrieved,
-                program_hint=state["profile"].get("program"),
+                program_hint=scope.program,
                 llm_caller=mock_caller,
             )
             out_update["total_tokens"] = state["total_tokens"] + synth_tokens
@@ -900,8 +917,9 @@ def execute_tool(state: AgentState) -> Dict[str, Any]:
         out_update["requires_human_review"] = True
         out_update["suggested_next_action"] = result.get("next_action")
         out_update["final_reply"] = (
-            f"This question requires an individualized official determination by {result.get('office')}. "
-            f"{result.get('next_action')} Would you like me to check upcoming advising times?"
+            "I can’t guarantee admission or funding. Please contact Graduate Admissions for a decision."
+            if re.search(r"guarantee|promise", state["message"], re.I)
+            else "This needs an individual review. Would you like to schedule an advising appointment?"
         )
         out_update["termination_reason"] = "human_escalation_recommended"
 
@@ -983,6 +1001,9 @@ def finalize(state: AgentState) -> Dict[str, Any]:
             "suggested_next_action": state.get("suggested_next_action"),
             "termination_reason": state.get("termination_reason"),
         }
+        if asst_meta["evidence_status"] and not state["blocked"] and not state["provider_error"]:
+            scope = policy_scope.resolve(state["message"], state["recent_messages"])
+            asst_meta["policy_scope"] = {"program": scope.program, "topic": scope.topic, "focus": scope.focus}
         asst_meta["retrieval_mode"] = (state.get("retrieval_telemetry") or {}).get("mode")
         db.append_message(conn, student, "assistant", state["final_reply"], conversation_id=conv_id, metadata=asst_meta)
         mem_payload = dict(state["memory_used"])

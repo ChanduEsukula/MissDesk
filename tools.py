@@ -1017,6 +1017,7 @@ def cancel_appointment(args: CancelAppointmentInput) -> Dict[str, Any]:
 
 
 class SearchPolicyDocumentsInput(BaseModel):
+    source_id: Optional[str] = None
     student: str = Field(..., description="Student identifier")
     query: str = Field(..., min_length=2, description="Graduate admissions or academic policy question")
     academic_unit: Optional[str] = Field(
@@ -1054,6 +1055,7 @@ def search_policy_documents(args: SearchPolicyDocumentsInput) -> Dict[str, Any]:
         top_k=args.top_k,
         mode=args.mode,
         academic_unit=args.academic_unit,
+        source_id=args.source_id,
     )
     with db.connect() as conn:
         db.log_audit(
