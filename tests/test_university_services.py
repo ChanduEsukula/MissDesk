@@ -53,7 +53,7 @@ def test_hierarchical_rag_parent_child_courses_and_tables():
     assert stats["index_ready"] is True
     assert stats["chunks_indexed"] >= 3500
     assert stats["parent_chunks_indexed"] >= 3000
-    assert stats["schema_version"] == "v2_hierarchical"
+    assert stats["schema_version"].startswith("v3")
 
     # Course-code exact retrieval test
     res = rag.rag_index.search("What is SEIS 633 or software engineering graduate courses?", top_k=5, mode="hybrid")
@@ -230,3 +230,53 @@ def test_conversational_routing_greetings_escalation_and_draft_not_sent(isolated
     # Tool boundary still blocks LLM from calling send_approved_email directly
     allowed, _ = safety.is_tool_allowed_for_agent("send_approved_email")
     assert not allowed
+
+
+def test_multicolumn_pdf_course_integrity_seis_631_and_633():
+    """Verify page 47 two-column layout: SEIS 631 requires SEIS 603, SEIS 633 has Prerequisite: None."""
+    c631 = rag.rag_index.lookup_course("SEIS 631")
+    c633 = rag.rag_index.lookup_course("SEIS 633")
+    assert c631 and c633
+    assert "SEIS 603" in c631[0]["prerequisites"]
+    assert c631[0]["credits"] == "3"
+    assert c633[0]["prerequisites"].lower() == "none"
+    assert c633[0]["credits"] == "3"
+    assert c633[0]["page_start"] == 47
+
+
+def test_clinic_appointment_not_hijacked_and_turn1_email_draft_captures_topic(isolated_env):
+    """Verify S45 (clinic appointment) is NOT routed to advising scheduling and S47 Turn-1 draft has real topic."""
+    assert customer_service.classify_knowledge_route(
+        "I have a question about my immunization records and campus clinic appointment. Who should I contact?",
+        [],
+    ) != "scheduling"
+
+    client = TestClient(app.app)
+    conv_id = client.post("/api/conversations/new", json={"student": "Chandu"}).json()["conversation_id"]
+    d = client.post(
+        "/chat",
+        json={
+            "student": "Chandu",
+            "message": "I want to ask the School of Law admissions office about transferring into the J.D. program. Please draft an email to them, do not send it.",
+            "conversation_id": conv_id,
+        },
+    ).json()
+    assert d["email_draft"] is not None
+    assert d["email_draft"]["to_email"] == "lawadmissions@stthomas.edu"
+    assert "General University of St. Thomas inquiry" not in d["email_draft"]["subject"]
+    assert "do not send" not in d["email_draft"]["body"].lower()
+    assert len(google_client.google_client.sent_test_emails) == 0
+
+
+def test_gemini_provider_status_and_cost_estimate_without_credentials(monkeypatch):
+    import llm_provider
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    st = llm_provider.verify_gemini_availability(run_probe=False)
+    assert st["configured"] is False
+    assert st["status"] == "not_configured"
+    assert st["preferred_cloud_llm"] == "gemini-helium"
+    assert st["preferred_cloud_embedding"] == "gemini-embedding-2"
+    est = llm_provider.estimate_indexing_and_eval_cost(chunk_count=4234, eval_turns=50)
+    assert est["indexing"]["chunks"] == 4234
+    assert est["total_estimated_list_cost_usd"] > 0.0

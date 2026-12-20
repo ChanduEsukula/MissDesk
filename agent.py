@@ -15,6 +15,7 @@ import config
 import contact_directory
 import customer_service
 import db
+import llm_provider
 import rag
 import policy_scope
 import safety
@@ -143,11 +144,11 @@ def _select_contextual_schema(message: str, observations: List[Dict[str, Any]]) 
     """Dynamically scope tool_name enum to reduce 3B-model schema overload while keeping genuine ReAct."""
     low = (message or "").lower()
     sched_re = re.compile(
-        r"\b(?:schedule|appointment|meeting|meet|advisor|reschedule|move\s+my|cancel|booked|book|slot|morning|afternoon|after\s+lunch|next\s+week|tomorrow|monday|tuesday|wednesday|thursday|friday|between\s+\d|work\s+until|pm|am)\b",
+        r"\b(?:schedule\s+(?:a|an|my)?\s*(?:advising|admissions|meeting|appointment)|reschedule|move\s+my\s+appointment|cancel\s+my|booked|book\s+(?:a|an|me|my)|slot|after\s+lunch|next\s+week|between\s+\d+\s+and\s+\d+|work\s+until)\b",
         re.I,
     )
     policy_re = re.compile(
-        r"\b(?:policy|policies|205|206|212|non-degree|nondegree|credit|credits|transfer|admission|requirements|handbook|catalog|certificate|gpa|auditor|financial\s+aid|scholarship|visa|f-?1|cpt|opt|immigration|single\s+class|without\s+joining)\b",
+        r"\b(?:policy|policies|205|206|212|non-degree|nondegree|credit|credits|transfer|admission|admissions|requirements|handbook|catalog|certificate|gpa|auditor|financial\s+aid|scholarship|visa|f-?1|cpt|opt|immigration|single\s+class|without\s+joining|prerequisite|prerequisites|calculus|differential|course|courses|undergraduate|degree|mba|msme|msw|seis|megr|clinic|immunization|employment|payroll|dining|library|tuition|club|organization|who\s+should\s+i\s+contact)\b",
         re.I,
     )
     has_sched = bool(sched_re.search(low)) or any(
@@ -186,36 +187,8 @@ def _select_contextual_schema(message: str, observations: List[Dict[str, Any]]) 
 def _call_local_llama(messages: List[Dict[str, str]], schema: Dict[str, Any]) -> tuple:
     if _LLM_OVERRIDE is not None:
         return _LLM_OVERRIDE(messages, schema)
-
-    payload = {
-        "model": config.LLM_MODEL,
-        "messages": messages,
-        "temperature": 0,
-        "repeat_penalty": 1.05,
-        "max_tokens": 350,
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {"name": "react_step", "strict": True, "schema": schema},
-        },
-    }
-    last_exc: Optional[Exception] = None
-    for attempt in range(2):
-        req = urllib.request.Request(
-            config.LLM_BASE_URL,
-            json.dumps(payload).encode("utf-8"),
-            {"Content-Type": "application/json"},
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=config.LLM_TIMEOUT_SECONDS) as resp:
-                data = json.load(resp)
-            content = data["choices"][0]["message"]["content"]
-            step = json.loads(content)
-            tokens = int(data.get("usage", {}).get("total_tokens", 0))
-            return step, tokens
-        except json.JSONDecodeError as exc:
-            last_exc = exc
-            payload["max_tokens"] = 900
-    raise last_exc  # type: ignore[misc]
+    step, tokens, _ = llm_provider.generate_structured_step(messages, schema)
+    return step, tokens
 
 
 def _calendar_reference_text() -> str:
@@ -356,10 +329,31 @@ def _build_tool_args(tool_name: str, step: Dict[str, Any], state: AgentState) ->
         return {"student": student}
     if tool_name == "search_policy_documents":
         scope = policy_scope.resolve(state["message"], state["recent_messages"])
+        q = scope.query(state["message"])
+        unit = scope.program or None
+        # Conversation-aware program memory for follow-ups (prevents cross-program contamination like S10!)
+        if not unit and state["recent_messages"]:
+            recent_user_text = " ".join(
+                m.get("content", "") for m in state["recent_messages"][-4:] if m.get("role") == "user"
+            )
+            curr_has_college = bool(
+                re.search(
+                    r"\b(?:software|seis|data science|artificial intelligence|mechanical|engineering|business|mba|law|education|nursing|public health|social work|msw|counseling|psychology|music education|divinity|arts and sciences)\b",
+                    state["message"],
+                    re.I,
+                )
+            )
+            if not curr_has_college and recent_user_text:
+                prior_dept = contact_directory.route_department(recent_user_text)["department"]
+                if prior_dept["department_id"] in (
+                    "seis", "engineering_grad", "ocb_grad", "soed_grad", "sol_admissions", "mfcoh", "cas_grad",
+                ):
+                    unit = prior_dept["department_name"]
+                    q = f"{q} {prior_dept['department_name']}"
         return {
             "student": student,
-            "query": scope.query(state["message"]),
-            "academic_unit": scope.program or None,
+            "query": q,
+            "academic_unit": unit,
             "source_id": scope.source or None,
             "mode": "hybrid",
             "top_k": 5,
@@ -1029,14 +1023,31 @@ def execute_tool(state: AgentState) -> Dict[str, Any]:
         out_update["termination_reason"] = "completed"
 
     if tool_name == "prepare_human_escalation" and status == "ok":
+        ctx_txt = " ".join(m.get("content", "") for m in state["recent_messages"][-4:] if m.get("role") == "user")
+        dept_rec = contact_directory.route_department(state["message"], ctx_txt)["department"]
+        contact_info = (
+            f"{dept_rec['official_email']} or {dept_rec['official_phone']}"
+            if dept_rec.get("official_email")
+            else f"{dept_rec['official_phone']} ({dept_rec['official_webpage']})"
+        )
         out_update["evidence_status"] = "human_review_required"
         out_update["requires_human_review"] = True
-        out_update["suggested_next_action"] = result.get("next_action")
-        out_update["final_reply"] = (
-            "I can’t guarantee admission or funding. Please contact Graduate Admissions for a decision."
-            if re.search(r"guarantee|promise", state["message"], re.I)
-            else "This needs an individual review. Would you like to schedule an advising appointment?"
+        out_update["recommended_department"] = dept_rec
+        out_update["contextual_actions"] = customer_service.build_contextual_actions(
+            dept_rec, citations=[], include_draft_email=True, include_schedule=True, include_escalate=True
         )
+        out_update["suggested_next_action"] = f"Contact {dept_rec['department_name']} ({contact_info})."
+        if re.search(r"guarantee|promise", state["message"], re.I):
+            out_update["final_reply"] = (
+                f"I can't guarantee admission, transfer credit, or funding decisions. "
+                f"The right office to review your individual case is **{dept_rec['department_name']}** ({contact_info}). "
+                "Would you like me to draft an email to them or schedule an advising appointment?"
+            )
+        else:
+            out_update["final_reply"] = (
+                f"For guidance on this, the best office to help you directly is **{dept_rec['department_name']}** ({contact_info}). "
+                "Would you like me to draft an email to them with the details you've shared, or help schedule an appointment?"
+            )
         out_update["termination_reason"] = "human_escalation_recommended"
 
     if tool_name == "propose_appointment" and pending_offers:

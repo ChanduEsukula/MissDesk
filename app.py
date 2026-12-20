@@ -22,6 +22,7 @@ import contact_directory
 import db
 import email_concierge
 import google_client
+import llm_provider
 import mcp_client
 import pdf_export
 import rag
@@ -803,3 +804,22 @@ def api_ingestion_report():
     if not p.exists():
         return {"available": False}
     return json.loads(p.read_text(encoding="utf-8"))
+
+
+@app.get("/api/llm/status")
+def api_llm_status(probe: bool = False):
+    kb = rag.rag_index.get_index_stats()
+    status = llm_provider.verify_gemini_availability(run_probe=probe)
+    status["gemini_embedding_index_ready"] = rag.rag_index.gemini_faiss_path.exists()
+    status["local_bge_index_ready"] = rag.rag_index.faiss_path.exists()
+    status["cost_estimate"] = llm_provider.estimate_indexing_and_eval_cost(
+        chunk_count=int(kb.get("chunks_indexed") or 4234)
+    )
+    return status
+
+
+@app.post("/api/rag/build-gemini-index")
+def api_build_gemini_index(force: bool = False):
+    if not llm_provider.is_gemini_configured():
+        raise HTTPException(400, "GEMINI_API_KEY is not configured. Local BGE index remains active.")
+    return rag.rag_index.build_gemini_embedding_index(force=force)

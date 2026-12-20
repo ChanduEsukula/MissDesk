@@ -24,6 +24,7 @@ import config
 import contact_directory
 import db
 import google_client
+import llm_provider
 import safety
 
 EMAIL_CONCIERGE_SCHEMA_SQL = """
@@ -104,16 +105,29 @@ def validate_authorized_recipient(to_email: str) -> Tuple[bool, str, Optional[Di
     return False, reason_uni, None
 
 
-def _summarize_conversation_points(messages: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Extract concise, factual user questions and verified sources from conversation history."""
+def _strip_meta_email_commands(text: str) -> str:
+    """Remove chat meta-instructions like 'Please draft an email to them, do not send it.' from inquiry text."""
+    cleaned = re.sub(
+        r"\b(?:please\s+)?(?:draft|write|compose|prepare)\s+(?:an?\s+)?email(?:\s+to\s+them|\s+for\s+me)?[,.]?\s*(?:but\s+)?(?:do\s+not\s+send(?:\s+it)?|don'?t\s+send(?:\s+it)?)?[.!]?",
+        "",
+        text or "",
+        flags=re.I,
+    )
+    cleaned = re.sub(r"\b(?:can\s+you\s+contact\s+someone\s+about\s+this|who\s+should\s+i\s+contact)[.?!]*", "", cleaned, flags=re.I)
+    return re.sub(r"\s+", " ", cleaned).strip(" ,.-")
+
+
+def _summarize_conversation_points(messages: List[Dict[str, Any]], current_message: str = "") -> Dict[str, Any]:
+    """Extract concise, factual user questions and verified sources from conversation history + current turn."""
     user_msgs = [m["content"].strip() for m in messages if m.get("role") == "user" and m.get("content", "").strip()]
-    # Filter out pure meta-commands like "Draft an email" from the core inquiry list
-    substantive = [
-        u
-        for u in user_msgs
-        if not re.match(r"^(?:draft\s+an?\s+email|send\s+(?:it|the\s+email)|contact\s+someone|thanks?|thank\s+you|hi|hello)\b", u, re.I)
-    ]
-    core_questions = substantive[-4:] if substantive else user_msgs[-2:]
+    if current_message and current_message.strip() and (not user_msgs or user_msgs[-1] != current_message.strip()):
+        user_msgs.append(current_message.strip())
+    substantive = []
+    for u in user_msgs:
+        s = _strip_meta_email_commands(u)
+        if s and len(s) >= 6 and not re.match(r"^(?:thanks?|thank\s+you|hi+|hello+|hey+|ok|okay)\b", s, re.I):
+            substantive.append(s)
+    core_questions = substantive[-4:] if substantive else ["General University of St. Thomas inquiry"]
     sources: List[Dict[str, str]] = []
     seen_urls = set()
     for m in messages:
@@ -141,62 +155,61 @@ def _compose_email_body(
     tone: str = "standard",
     custom_note: str = "",
 ) -> Tuple[str, str]:
-    """Compose a concise, human-ready inquiry email from verified conversation facts only."""
+    """Generate a genuine, concise, contextual inquiry email using the active LLM (with safe fallback)."""
     questions = summary["core_questions"]
     primary_topic = summary["latest_question"]
-    # Build clean subject
-    short_topic = re.sub(r"\s+", " ", primary_topic).strip(" ?.")[:68]
+    tone_desc = {
+        "shorter": "very brief and concise (3-4 sentences max)",
+        "more_professional": "formal, polished, and respectful",
+        "more_detailed": "thorough, clearly bulleting each question and any sources already consulted",
+        "standard": "warm, clear, and professional (one short paragraph or 2-3 clean sentences)",
+    }.get(tone, "warm, clear, and professional")
+
+    try:
+        sys_p = (
+            "You are MissDesk's AI Email Concierge for the University of St. Thomas (Minnesota). "
+            "Draft a clean, natural email FROM the student TO the specified university department.\n"
+            "STRICT RULES:\n"
+            "- Output JSON with exactly two string keys: {\"subject\": \"...\", \"body\": \"...\"}.\n"
+            "- Summarize ONLY the student's actual question(s) and academic background explicitly provided below.\n"
+            "- NEVER include chat instructions like 'Please draft an email' or 'do not send it'.\n"
+            "- NEVER invent GPAs, test scores, graduation dates, student IDs, or private records not provided.\n"
+            "- Keep the subject line under 75 characters and specific to the student's inquiry.\n"
+            f"- Sign off with the student's name ({student_name}) and Reply-To ({student_email}).\n"
+            f"- Tone: {tone_desc}."
+        )
+        src_txt = ", ".join(s["label"] for s in summary["sources"]) if summary["sources"] else "None"
+        u_p = (
+            f"Department: {dept_name}\n"
+            f"Student name: {student_name}\n"
+            f"Student reply-to email: {student_email}\n"
+            f"Student's inquiry points: {json.dumps(questions)}\n"
+            f"Sources already consulted: {src_txt}\n"
+            f"Additional student note: {custom_note.strip() or 'None'}\n"
+            "Return ONLY valid JSON: {\"subject\": \"...\", \"body\": \"...\"}."
+        )
+        raw, _, _ = llm_provider.generate_text(system_prompt=sys_p, user_prompt=u_p, max_tokens=320)
+        # Extract JSON object cleanly
+        m = re.search(r"\{.*\}", raw, re.S)
+        if m:
+            parsed = json.loads(m.group(0))
+            subj = re.sub(r"[\r\n]+", " ", str(parsed.get("subject") or "")).strip()[:120]
+            body = str(parsed.get("body") or "").strip()
+            if subj and body and "do not send" not in body.lower() and "draft an email" not in body.lower():
+                return subj, body
+    except Exception:
+        pass
+
+    # Clean, sanitized fallback (never leaks raw chat meta-instructions)
+    words = re.sub(r"\s+", " ", primary_topic).strip(" ?.").split()
+    short_topic = " ".join(words[:10])[:70]
     subject = f"Student Inquiry: {short_topic}" if short_topic else f"Inquiry for {dept_name}"
-
-    if tone == "shorter":
-        q_block = "; ".join(questions[-2:]) if questions else "general program guidance"
-        body = (
-            f"Dear {dept_name} Team,\n\n"
-            f"I am reaching out regarding: {q_block}.\n"
-            f"{custom_note.strip() + chr(10) if custom_note.strip() else ''}"
-            f"Could you please share guidance or next steps?\n\n"
-            f"Thank you,\n{student_name}\nReply-To: {student_email}"
-        )
-        return subject, body
-
-    if tone == "more_professional":
-        bullets = "\n".join(f"  - {q}" for q in questions) if questions else "  - Program and policy guidance"
-        body = (
-            f"Dear {dept_name} Office,\n\n"
-            f"I hope this message finds you well. I am writing to request official guidance from your office regarding the following:\n\n"
-            f"{bullets}\n"
-            f"{chr(10) + custom_note.strip() + chr(10) if custom_note.strip() else ''}\n"
-            f"I would greatly appreciate confirmation of the applicable requirements and any recommended next steps or advising options.\n\n"
-            f"Sincerely,\n{student_name}\nEmail: {student_email}"
-        )
-        return subject, body
-
-    if tone == "more_detailed":
-        bullets = "\n".join(f"- {q}" for q in questions) if questions else "- General university inquiry"
-        src_lines = ""
-        if summary["sources"]:
-            src_lines = "\n\nSources I already reviewed:\n" + "\n".join(
-                f"- {s['label']}" for s in summary["sources"]
-            )
-        body = (
-            f"Hello {dept_name} Team,\n\n"
-            f"I am contacting your office for clarification on a few questions from my recent research:\n\n"
-            f"{bullets}"
-            f"{src_lines}"
-            f"{chr(10) + chr(10) + 'Additional context: ' + custom_note.strip() if custom_note.strip() else ''}\n\n"
-            f"Could you please advise on how these rules apply to my situation and let me know if I should schedule an advising appointment?\n\n"
-            f"Best regards,\n{student_name}\nReply-To: {student_email}"
-        )
-        return subject, body
-
-    # Standard warm, concise tone
-    bullets = "\n".join(f"- {q}" for q in questions) if questions else "- General University of St. Thomas inquiry"
+    bullets = "\n".join(f"- {q}" for q in questions)
     body = (
         f"Hello {dept_name} Team,\n\n"
-        f"I am reaching out with a question regarding:\n"
-        f"{bullets}\n"
+        f"I am reaching out with a question regarding:\n{bullets}\n"
         f"{chr(10) + custom_note.strip() + chr(10) if custom_note.strip() else ''}\n"
-        f"Could you please clarify the applicable policy or let me know the best next step?\n\n"
+        f"Could you please share guidance on the applicable requirements and next steps?\n\n"
         f"Thank you,\n{student_name}\nReply-To: {student_email}"
     )
     return subject, body
@@ -208,6 +221,7 @@ def create_email_draft(
     department_id: Optional[str] = None,
     tone: str = "standard",
     custom_note: str = "",
+    current_message: str = "",
 ) -> Dict[str, Any]:
     """Create a reviewable email draft populated from actual conversation context."""
     with db.connect() as conn:
@@ -217,7 +231,7 @@ def create_email_draft(
         if conv and conv["student"] != student:
             raise PermissionError("Cannot draft an email from another student's conversation.")
         messages = db.get_full_conversation_messages(conn, conversation_id, student) if conv else []
-        summary = _summarize_conversation_points(messages)
+        summary = _summarize_conversation_points(messages, current_message=current_message)
 
         if department_id:
             dept = contact_directory.get_department(department_id) or contact_directory.DEPARTMENTS_BY_ID["grad_admissions"]

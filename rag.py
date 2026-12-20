@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 
 import config
 import grounding
+import llm_provider
 import policy_scope
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -43,7 +44,7 @@ CHUNKS_DB_PATH = INDEX_DIR / "chunks.sqlite"
 FAISS_INDEX_PATH = INDEX_DIR / "faiss.index"
 EMBEDDING_MODEL_NAME = "BAAI/bge-small-en-v1.5"
 RERANKER_MODEL_NAME = "cross-encoder/ms-marco-MiniLM-L-6-v2"
-CHUNK_SCHEMA_VERSION = "v2_hierarchical"
+CHUNK_SCHEMA_VERSION = "v3.1_multicolumn_courses"
 
 EvidenceStatus = Literal[
     "source_backed",
@@ -213,6 +214,9 @@ def _detect_heading(line: str) -> Optional[str]:
         return None
     if COURSE_HEADER_RE.match(line):
         return None
+    # Never treat course metadata lines as section headings (prevents flushing active_course!)
+    if re.match(r"^(?:\[\s*\d|\(\s*\d|Prerequisites?|Corequisites?|Credits?|Recommended|Restriction|Cross-?listed|Offered|Note:)", line, re.I):
+        return None
     if re.match(r"^(?:[IVX]+\.|Section\s+[IVX\d]+|\d+(?:\.\d+)*\.?)\s+[A-Z]", line):
         return line[:100]
     if not line.endswith(".") and len(line.split()) <= 10:
@@ -240,8 +244,104 @@ def _table_to_markdown(rows: List[List[Optional[str]]]) -> str:
     return "\n".join([header, sep] + body)
 
 
-def _extract_markdown_tables_from_page(page: pymupdf.Page) -> List[str]:
-    """Deterministically detect and extract aligned multi-column tables as Markdown without ONNX layout crashes."""
+def extract_page_text_layout_aware(page: pymupdf.Page) -> Tuple[str, bool]:
+    """Extract PDF page text respecting multi-column reading order using block coordinates.
+
+    Returns (ordered_text, is_two_column).
+    Prevents left-column text (e.g. SEIS 631 Prerequisite: SEIS 603) from interleaving
+    with right-column text at the same y-coordinate (e.g. SEIS 633 Prerequisite: None).
+    """
+    blocks = [b for b in page.get_text("blocks") if b[6] == 0 and (b[4] or "").strip()]
+    if not blocks:
+        return "", False
+    w = float(page.rect.width or 612.0)
+    mid = w * 0.50
+    # Classify blocks into left-column, right-column, and full-width spans
+    left_blocks = [b for b in blocks if b[2] <= mid + 14.0]
+    right_blocks = [b for b in blocks if b[0] >= mid - 14.0]
+    span_blocks = [b for b in blocks if b[2] > mid + 14.0 and b[0] < mid - 14.0]
+
+    # Genuine 2-column layout: both halves have multiple blocks with vertical overlap
+    is_two_col = False
+    if len(left_blocks) >= 2 and len(right_blocks) >= 2:
+        l_min, l_max = min(b[1] for b in left_blocks), max(b[3] for b in left_blocks)
+        r_min, r_max = min(b[1] for b in right_blocks), max(b[3] for b in right_blocks)
+        overlap = min(l_max, r_max) - max(l_min, r_min)
+        if overlap > 80.0:
+            is_two_col = True
+
+    if not is_two_col:
+        ordered = sorted(blocks, key=lambda b: (round(b[1], 1), round(b[0], 1)))
+        return "\n".join(b[4].strip() for b in ordered), False
+
+    col_top = min(min(b[1] for b in left_blocks), min(b[1] for b in right_blocks))
+    col_bottom = max(max(b[3] for b in left_blocks), max(b[3] for b in right_blocks))
+    headers = sorted([b for b in span_blocks if b[3] <= col_top + 12.0], key=lambda b: (b[1], b[0]))
+    footers = sorted([b for b in span_blocks if b[1] >= col_bottom - 12.0], key=lambda b: (b[1], b[0]))
+    middle_spans = sorted(
+        [b for b in span_blocks if b not in headers and b not in footers],
+        key=lambda b: (b[1], b[0]),
+    )
+    left_sorted = sorted(left_blocks, key=lambda b: (b[1], b[0]))
+    right_sorted = sorted(right_blocks, key=lambda b: (b[1], b[0]))
+
+    ordered = headers + middle_spans + left_sorted + right_sorted + footers
+    return "\n".join(b[4].strip() for b in ordered), True
+
+
+def parse_structured_course(code: str, lines: List[str], base_meta: Dict[str, Any], page_start: int, page_end: int) -> Dict[str, Any]:
+    """Parse an individually verified structured course record from a column-isolated course block."""
+    full_text = " ".join(lines).strip()
+    first_line = lines[0].strip() if lines else ""
+    # Extract course title after code
+    title_m = COURSE_HEADER_RE.match(first_line)
+    raw_title = (title_m.group(3).strip() if title_m else "").strip(" -–:.")
+    # Strip trailing credit notation from title if present
+    course_title = re.sub(r"[\[(]?\s*\d+(?:\.\d+)?(?:\s*-\s*\d+)?\s*credits?\s*[\])]?$", "", raw_title, flags=re.I).strip(" -–:.")
+
+    # Extract credits strictly from this course's own text
+    cred_m = re.search(
+        r"(?:\[\s*(\d+(?:\.\d+)?(?:\s*[-–]\s*\d+)?)\s*credits?\s*\]|\(\s*(\d+(?:\.\d+)?(?:\s*[-–]\s*\d+)?)\s*credits?\s*\)|credits?\s*:\s*(\d+(?:\.\d+)?(?:\s*[-–]\s*\d+)?))",
+        full_text,
+        re.I,
+    )
+    credits = next((g for g in (cred_m.groups() if cred_m else ()) if g), "")
+
+    # Extract prerequisites strictly from this course's own text
+    prereq_m = re.search(
+        r"\bPrerequisites?\s*:\s*([^\n.;]+(?:\.[^A-Z][^\n.;]*)?)",
+        "\n".join(lines),
+        re.I,
+    )
+    prereq = ""
+    if prereq_m:
+        prereq = re.sub(r"\s+", " ", prereq_m.group(1)).strip(" .;,")
+        # Cap at 140 chars and stop if description prose starts
+        prereq = prereq[:140]
+
+    return {
+        "course_code": code,
+        "course_title": course_title[:140] or code,
+        "credits": credits,
+        "prerequisites": prereq or "Not specified in catalog entry",
+        "description": full_text[:1200],
+        "document_id": base_meta["document_id"],
+        "title": base_meta["title"],
+        "academic_unit": base_meta["academic_unit"],
+        "academic_year": base_meta["academic_year"],
+        "page_start": page_start,
+        "page_end": page_end,
+        "source_url": base_meta["source_url"],
+    }
+
+
+def _extract_markdown_tables_from_page(page: pymupdf.Page, is_two_column: bool = False) -> List[str]:
+    """Deterministically detect and extract aligned multi-column tables as Markdown without ONNX crashes.
+
+    Skips 2-column prose/catalog pages so side-by-side course columns are never misclassified as tables.
+    """
+    if is_two_column:
+        return []
     try:
         d = page.get_text("dict")
     except Exception:
@@ -318,9 +418,12 @@ def extract_document_chunks_hierarchical(
         )
         pdf = pymupdf.open(fpath)
         for idx, page in enumerate(pdf, start=1):
-            raw_t = ocr_pages.get(str(idx)) or page.get_text("text", sort=True) or ""
+            if str(idx) in ocr_pages:
+                raw_t, is_two_col = ocr_pages[str(idx)], False
+            else:
+                raw_t, is_two_col = extract_page_text_layout_aware(page)
             raw_pages.append((idx, raw_t))
-            for t_idx, md in enumerate(_extract_markdown_tables_from_page(page)):
+            for t_idx, md in enumerate(_extract_markdown_tables_from_page(page, is_two_column=is_two_col)):
                 table_entries.append({"page": idx, "table_idx": t_idx, "text": md})
         pdf.close()
     else:
@@ -522,9 +625,12 @@ def extract_document_chunks_hierarchical(
         if p_buf:
             emit_parent(p_buf)
 
-    # 3. Emit atomic course-level chunks (each course is its own intact child & parent)
+    # 3. Emit atomic course-level chunks (each course is its own intact child & parent + structured course record)
+    structured_courses: List[Dict[str, Any]] = []
     for cb in course_blocks:
         ctext = " ".join(cb["lines"]).strip()
+        sc = parse_structured_course(cb["code"], cb["lines"], base_meta, cb["page_start"], cb["page_end"])
+        structured_courses.append(sc)
         c_codes = sorted({cb["code"]} | {f"{m.group(1)} {m.group(2)}" for m in COURSE_INLINE_RE.finditer(ctext)})
         pid = f"{doc_id}::course_parent::p{cb['page_start']}-{cb['page_end']}::{parent_idx}"
         parent_idx += 1
@@ -551,9 +657,10 @@ def extract_document_chunks_hierarchical(
                 "section": cb["section"],
                 "page_start": cb["page_start"],
                 "page_end": cb["page_end"],
-                "course_codes": ", ".join(c_codes[:10]),
+                "course_codes": cb["code"],
                 "text": ctext,
                 "token_estimate": int(len(ctext.split()) * 1.3),
+                "_structured_course": sc,
             }
         )
 
@@ -609,10 +716,12 @@ class PolicyRAGIndex:
         self.manifest_path = Path(manifest_path)
         self.chunks_db = self.index_dir / "chunks.sqlite"
         self.faiss_path = self.index_dir / "faiss.index"
+        self.gemini_faiss_path = self.index_dir / "faiss_gemini_embedding_2.index"
         self._embedder = None
         self._reranker = None
         self._reranker_failed = False
         self._faiss_index = None
+        self._gemini_faiss_index = None
         self._chunk_ids: List[str] = []
         self.degraded_mode = False
         self.degraded_reason = ""
@@ -697,6 +806,22 @@ class PolicyRAGIndex:
             CREATE INDEX IF NOT EXISTS idx_chunks_doc ON chunks(document_id);
             CREATE INDEX IF NOT EXISTS idx_chunks_parent ON chunks(parent_id);
             CREATE INDEX IF NOT EXISTS idx_chunks_type ON chunks(chunk_type);
+            CREATE TABLE IF NOT EXISTS courses (
+                course_code TEXT NOT NULL,
+                document_id TEXT NOT NULL,
+                course_title TEXT NOT NULL,
+                credits TEXT NOT NULL DEFAULT '',
+                prerequisites TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL,
+                title TEXT NOT NULL,
+                academic_unit TEXT NOT NULL,
+                academic_year TEXT NOT NULL,
+                page_start INTEGER NOT NULL,
+                page_end INTEGER NOT NULL,
+                source_url TEXT NOT NULL,
+                PRIMARY KEY (course_code, document_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_courses_code ON courses(course_code);
             CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
                 chunk_id UNINDEXED,
                 title,
@@ -813,6 +938,21 @@ class PolicyRAGIndex:
                     "INSERT INTO chunks_fts (chunk_id, title, academic_unit, section, course_codes, text) VALUES (?, ?, ?, ?, ?, ?)",
                     (c["chunk_id"], c["title"], c["academic_unit"], c["section"], c["course_codes"], c["text"]),
                 )
+                sc = c.get("_structured_course")
+                if sc:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO courses (
+                            course_code, document_id, course_title, credits, prerequisites,
+                            description, title, academic_unit, academic_year, page_start, page_end, source_url
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            sc["course_code"], sc["document_id"], sc["course_title"], sc["credits"],
+                            sc["prerequisites"], sc["description"], sc["title"], sc["academic_unit"],
+                            sc["academic_year"], sc["page_start"], sc["page_end"], sc["source_url"],
+                        ),
+                    )
             now = time.time()
             for d in docs:
                 conn.execute(
@@ -946,6 +1086,21 @@ class PolicyRAGIndex:
             r["parent_text"] = parent_map.get(r.get("parent_id", ""), r["text"])
         return out
 
+    def lookup_course(self, course_code: str) -> List[Dict[str, Any]]:
+        """Retrieve individually verified structured course records by normalized course code (e.g. 'SEIS 633')."""
+        if not self.chunks_db.exists():
+            return []
+        norm = re.sub(r"\b([A-Za-z]{3,4})\s*-?\s*(\d{3}[A-Za-z]?)\b", lambda m: f"{m.group(1).upper()} {m.group(2).upper()}", (course_code or "").strip())
+        conn = sqlite3.connect(self.chunks_db)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute("SELECT * FROM courses WHERE course_code = ?", (norm,)).fetchall()
+            return [dict(r) for r in rows]
+        except Exception:
+            return []
+        finally:
+            conn.close()
+
     def _keyword_search(self, query: str, top_k: int = 30) -> List[Tuple[str, float]]:
         if not self.chunks_db.exists():
             return []
@@ -966,9 +1121,106 @@ class PolicyRAGIndex:
         finally:
             conn.close()
 
-    def _semantic_search(self, query: str, top_k: int = 30) -> List[Tuple[str, float]]:
+    def build_gemini_embedding_index(self, force: bool = False) -> Dict[str, Any]:
+        """Build an independent versioned FAISS index using official `gemini-embedding-2` (preserves local BGE index)."""
+        import faiss
+
+        if not llm_provider.is_gemini_configured():
+            return {
+                "built": False,
+                "reason": "GEMINI_API_KEY not configured; local BGE index remains active.",
+                "gemini_index_ready": self.gemini_faiss_path.exists(),
+            }
+        if not self.chunks_db.exists():
+            self.build_or_update_index(force=False)
+
+        conn = sqlite3.connect(self.chunks_db)
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("SELECT chunk_id, title, academic_unit, academic_year, section, course_codes, text FROM chunks ORDER BY seq_id ASC").fetchall()
+        ver_row = conn.execute("SELECT value FROM index_meta WHERE key='gemini_embedding_2_schema_version'").fetchone()
+        cnt_row = conn.execute("SELECT value FROM index_meta WHERE key='gemini_embedding_2_count'").fetchone()
+        conn.close()
+
+        if (
+            not force
+            and self.gemini_faiss_path.exists()
+            and ver_row
+            and ver_row[0] == CHUNK_SCHEMA_VERSION
+            and cnt_row
+            and int(cnt_row[0]) == len(rows)
+        ):
+            idx = faiss.read_index(str(self.gemini_faiss_path))
+            self._gemini_faiss_index = idx
+            return {
+                "built": False,
+                "gemini_index_ready": True,
+                "chunks_indexed": len(rows),
+                "embedding_model": llm_provider.GEMINI_EMBEDDING_MODEL,
+                "dimension": idx.d,
+                "schema_version": CHUNK_SCHEMA_VERSION,
+            }
+
+        t0 = time.monotonic()
+        texts = [
+            f"{r['title']} | {r['academic_unit']} | {r['academic_year']} | {r['section']}"
+            + (f" | {r['course_codes']}" if r["course_codes"] else "")
+            + f"\n{r['text']}"
+            for r in rows
+        ]
+        mat = llm_provider.embed_texts_gemini(texts, task_type="RETRIEVAL_DOCUMENT", batch_size=32)
+        idx = faiss.IndexFlatIP(mat.shape[1])
+        idx.add(mat)
+        faiss.write_index(idx, str(self.gemini_faiss_path))
+        self._gemini_faiss_index = idx
+
+        conn = sqlite3.connect(self.chunks_db)
+        with conn:
+            conn.execute("INSERT OR REPLACE INTO index_meta (key, value) VALUES ('gemini_embedding_2_model', ?)", (llm_provider.GEMINI_EMBEDDING_MODEL,))
+            conn.execute("INSERT OR REPLACE INTO index_meta (key, value) VALUES ('gemini_embedding_2_dim', ?)", (str(mat.shape[1]),))
+            conn.execute("INSERT OR REPLACE INTO index_meta (key, value) VALUES ('gemini_embedding_2_count', ?)", (str(len(rows)),))
+            conn.execute("INSERT OR REPLACE INTO index_meta (key, value) VALUES ('gemini_embedding_2_schema_version', ?)", (CHUNK_SCHEMA_VERSION,))
+            conn.execute("INSERT OR REPLACE INTO index_meta (key, value) VALUES ('gemini_embedding_2_built_at', ?)", (str(time.time()),))
+        conn.close()
+
+        return {
+            "built": True,
+            "gemini_index_ready": True,
+            "chunks_indexed": len(rows),
+            "embedding_model": llm_provider.GEMINI_EMBEDDING_MODEL,
+            "dimension": int(mat.shape[1]),
+            "schema_version": CHUNK_SCHEMA_VERSION,
+            "build_seconds": round(time.monotonic() - t0, 2),
+        }
+
+    def _semantic_search(self, query: str, top_k: int = 30, embedding_provider: Optional[str] = None) -> List[Tuple[str, float]]:
         self._ensure_loaded()
-        if self._faiss_index is None or not self._chunk_ids:
+        if not self._chunk_ids:
+            return []
+        use_gemini = (
+            (embedding_provider or llm_provider.EMBEDDING_PROVIDER_MODE) in ("gemini", "auto")
+            and llm_provider.is_gemini_configured()
+            and self.gemini_faiss_path.exists()
+        )
+        if use_gemini:
+            try:
+                import faiss
+
+                if self._gemini_faiss_index is None:
+                    g_idx = faiss.read_index(str(self.gemini_faiss_path))
+                    if g_idx.ntotal == len(self._chunk_ids):
+                        self._gemini_faiss_index = g_idx
+                if self._gemini_faiss_index is not None:
+                    q_vec = llm_provider.embed_texts_gemini([query], task_type="RETRIEVAL_QUERY", batch_size=1)
+                    scores, indices = self._gemini_faiss_index.search(q_vec, min(top_k, len(self._chunk_ids)))
+                    out: List[Tuple[str, float]] = []
+                    for idx, sc in zip(indices[0], scores[0]):
+                        if 0 <= idx < len(self._chunk_ids):
+                            out.append((self._chunk_ids[idx], float(sc)))
+                    return out
+            except Exception:
+                pass
+
+        if self._faiss_index is None:
             return []
         embedder = self._get_embedder()
         q_vec = embedder.encode(
@@ -977,7 +1229,7 @@ class PolicyRAGIndex:
             show_progress_bar=False,
         )
         scores, indices = self._faiss_index.search(np.asarray(q_vec, dtype="float32"), min(top_k, len(self._chunk_ids)))
-        out: List[Tuple[str, float]] = []
+        out = []
         for idx, sc in zip(indices[0], scores[0]):
             if 0 <= idx < len(self._chunk_ids):
                 out.append((self._chunk_ids[idx], float(sc)))
@@ -1058,15 +1310,17 @@ class PolicyRAGIndex:
             conn.row_factory = sqlite3.Row
             for code in course_codes[:4]:
                 c_rows = conn.execute(
-                    "SELECT * FROM chunks WHERE course_codes LIKE ? OR text LIKE ? ORDER BY CASE WHEN chunk_type='course' THEN 0 ELSE 1 END, seq_id ASC LIMIT 3",
-                    (f"%{code}%", f"%{code}%"),
+                    "SELECT * FROM chunks WHERE course_codes = ? OR course_codes LIKE ? OR text LIKE ? "
+                    "ORDER BY CASE WHEN course_codes = ? AND chunk_type='course' THEN 0 WHEN chunk_type='course' THEN 1 ELSE 2 END, seq_id ASC LIMIT 3",
+                    (code, f"%{code}%", f"%{code}%", code),
                 ).fetchall()
                 for cr in c_rows:
                     cid = cr["chunk_id"]
                     d = dict(cr)
                     d.setdefault("parent_text", d["text"])
                     meta_map[cid] = d
-                    rrf_scores[cid] = max(rrf_scores.get(cid, 0.0), 0.14 if effective_mode == "hybrid" else 6.0)
+                    boost = 0.25 if d.get("course_codes") == code else 0.12
+                    rrf_scores[cid] = max(rrf_scores.get(cid, 0.0), boost if effective_mode == "hybrid" else 6.0)
             conn.close()
 
         if source_id:
@@ -1334,7 +1588,12 @@ def verify_and_ground_policy_answer(
         else:
             status = "insufficient_evidence"
     elif contradicted_claims or unsupported_claims or conflicting_claims:
-        final_answer = " ".join(c.claim_text for c in supported_claims)
+        kept = [c.claim_text for c in supported_claims]
+        if kept:
+            cleaned_first = re.sub(r"^(?:However|Therefore|Additionally|Furthermore|Also|Meanwhile|Instead),\s+", "", kept[0], flags=re.I)
+            if cleaned_first:
+                kept[0] = cleaned_first[0].upper() + cleaned_first[1:]
+        final_answer = " ".join(kept)
         if conflict_flag and any(k in (question or "").lower() for k in ("205", "206", "non-degree", "ceiling", "limit", "conflict")):
             status = "conflicting_sources"
         elif requires_human_review:
@@ -1407,7 +1666,14 @@ def synthesize_grounded_answer(
             ]
             if not retrieved:
                 return abstain("I can't verify that tuition rate in the local catalogs. Please check with the Business Office / Student Accounts or let me check the live university website.")
-        if scope.source:
+        # Only use single-sentence deterministic policy_scope.extract() for simple single-question lookups.
+        # Multi-part questions (e.g. combining credit limits + financial aid + degree applicability) must go to full LLM synthesis!
+        is_multi_part = (
+            question.count("?") >= 2
+            or (question.count(",") >= 2 and " and " in question.lower())
+            or bool(re.search(r"\b(?:and\s+(?:will|can|how|what|are|do)|or\s+scholarships?)\b", question, re.I))
+        )
+        if scope.source and not is_multi_part:
             for passage in retrieved:
                 selected = policy_scope.extract(question, scope, passage)
                 if selected:
@@ -1466,25 +1732,11 @@ def synthesize_grounded_answer(
     if llm_caller is not None:
         draft, tokens = llm_caller(sys_prompt, user_prompt)
     else:
-        payload = {
-            "model": config.LLM_MODEL,
-            "messages": [
-                {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            "temperature": 0,
-            "repeat_penalty": 1.05,
-            "max_tokens": 160,
-        }
-        req = urllib.request.Request(
-            config.LLM_BASE_URL,
-            json.dumps(payload).encode("utf-8"),
-            {"Content-Type": "application/json"},
+        draft, tokens, _ = llm_provider.generate_text(
+            system_prompt=sys_prompt,
+            user_prompt=user_prompt,
+            max_tokens=220,
         )
-        with urllib.request.urlopen(req, timeout=config.LLM_TIMEOUT_SECONDS) as resp:
-            data = json.load(resp)
-        draft = data["choices"][0]["message"]["content"].strip()
-        tokens = int(data.get("usage", {}).get("total_tokens", 0))
 
     grounded = verify_and_ground_policy_answer(
         question=question,
