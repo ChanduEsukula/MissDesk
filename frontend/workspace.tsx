@@ -453,10 +453,9 @@ function Session({
           )}
         </div>
         <main ref={content} className="content">
-          <div key={page} className={"view " + (!page ? "chat" : "")}>
+          <div key={page} className={"view " + (!page ? "chat" : "sheet")}>
             {page > 0 && (
               <>
-                <label>MissDesk / {student}</label>
                 <h1>{pages[page]}</h1>
               </>
             )}
@@ -464,10 +463,8 @@ function Session({
               (!messages.length ? (
                 <div className="empty">
                   <img width="62" src="/mark.svg" alt="MissDesk" />
-                  <h1>
-                    Welcome, <em>{student}.</em>
-                  </h1>
-                  <p>What would you like to know about graduate admissions?</p>
+                  <h1>Hi, {student}.</h1>
+                  <p>How can I help?</p>
                   <div className="grid">
                     {questions.map((q, i) => {
                       const Icon = [
@@ -479,7 +476,14 @@ function Session({
                       return (
                         <button key={q} onClick={() => ask(q)}>
                           <Icon />
-                          {q}
+                          {
+                            [
+                              "Non-degree courses",
+                              "Transfer credits",
+                              "Admission requirements",
+                              "Book advising",
+                            ][i]
+                          }
                           <ArrowUpRight />
                         </button>
                       );

@@ -26,7 +26,7 @@ try {
   await p.locator(".fallback").waitFor();
   assert.equal(await p.locator("canvas").count(), 0);
   await snap("fallback");
-  await p.getByText("Launch MissDesk", { exact: true }).first().click();
+  await p.getByText("Start a chat", { exact: true }).first().click();
   await click("Knowledge Base");
   await p
     .getByPlaceholder("Search titles, programs, previews")

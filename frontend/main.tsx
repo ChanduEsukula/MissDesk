@@ -1,16 +1,12 @@
 import { lazy, Suspense, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import "@fontsource/instrument-serif/latin-400-italic.css";
 import "./style.css";
 import { Brand, Theme, Metrics, api, repo, docs, type Data } from "./shared";
 import {
   ArrowRight,
   ArrowUpRight,
-  Play,
+  CalendarCheck,
   ShieldCheck,
-  BookOpenCheck,
-  Workflow,
-  HardDrive,
   FileText,
   CalendarDays,
   GraduationCap,
@@ -96,7 +92,7 @@ function Sculpture() {
     </div>
   );
 }
-function Landing({ toggle, kb, report, status }: Data) {
+function Landing({ hash, toggle, kb, report, status }: Data) {
   const [open, menu] = useState(false),
     [step, set] = useState(0);
   const r = report.model?.runs[0],
@@ -110,13 +106,21 @@ function Landing({ toggle, kb, report, status }: Data) {
           onClick={() => menu(false)}
         >
           {[
-            "Platform",
+            "Home",
             "How it works",
             "Knowledge",
             "Governance",
             "Evaluation",
           ].map((x, i) => (
-            <a key={x} href={"#part" + i}>
+            <a
+              key={x}
+              aria-current={
+                hash === "part" + i || (!i && (!hash || hash === "home"))
+                  ? "page"
+                  : undefined
+              }
+              href={"#part" + i}
+            >
               {x}
             </a>
           ))}
@@ -124,7 +128,7 @@ function Landing({ toggle, kb, report, status }: Data) {
         <div className="row">
           <Theme toggle={toggle} />
           <a className="btn primary" href="#assistant">
-            Launch workspace <ArrowUpRight />
+            Open chat <ArrowUpRight />
           </a>
           <button
             className="icon mobile"
@@ -135,195 +139,168 @@ function Landing({ toggle, kb, report, status }: Data) {
           </button>
         </div>
       </nav>
-      <section className="hero" id="part0">
-        <div className="intro">
-          <label>
-            <i /> AI-powered graduate admissions
-          </label>
-          <h1>
-            Every question.
-            <br />
-            Grounded in
-            <br />
-            <em>evidence.</em>
-          </h1>
-          <p>
-            MissDesk answers graduate admissions questions with official
-            university sources and coordinates advising appointments with human
-            oversight.
-          </p>
-          <div className="row">
-            <a className="btn primary" href="#assistant">
-              Launch MissDesk <ArrowRight />
-            </a>
-            <a className="btn" href="#part1">
-              <Play /> Explore the agent
-            </a>
-          </div>
-        </div>
-        <Sculpture />
-      </section>
-      <div className="trust">
-        {[BookOpenCheck, ShieldCheck, Workflow, HardDrive].map((Icon, i) => (
-          <div key={i}>
-            <Icon />
-            {
-              [
-                "Source-backed answers",
-                "Human oversight",
-                "Traceable decisions",
-                "Local inference",
-              ][i]
-            }
-          </div>
-        ))}
-      </div>
-      <section className="split" id="part1">
-        <div>
-          <label>How it works</label>
-          <h2>
-            From question to <em>decision.</em>
-          </h2>
-          {stages.map((s, i) => (
-            <button
-              key={s}
-              className={"line " + (i === step ? "selected" : "")}
-              onClick={() => set(i)}
-            >
-              0{i + 1} &nbsp; {s}
-              <ArrowRight />
-            </button>
-          ))}
-        </div>
-        <article className="panel demo">
-          <label>Illustrative conversation</label>
-          <p className="bubble">{story[0]}</p>
-          <img width="38" src="/mark.svg" alt="MissDesk" />
-          <p aria-live="polite" key={step}>
-            {step === 0
-              ? "First, identify the program and whether the student is seeking a degree."
-              : story[step]}
-          </p>
-          {step >= 1 && (
-            <div className="note">
-              <FileText /> Policy 205 · <mark>Non-degree admission</mark>
+      {(!hash || hash === "home" || hash === "part0") && (
+        <section className="hero" id="part0">
+          <div className="intro">
+            <h1>
+              Ask <span>MissDesk.</span>
+            </h1>
+            <p>
+              Get help with graduate admissions or book a time with an advisor.
+            </p>
+            <div className="row">
+              <a className="btn primary" href="#assistant">
+                Start a chat <ArrowRight />
+              </a>
+              <a className="btn" href="#appointments">
+                <CalendarCheck /> Appointments
+              </a>
             </div>
-          )}
-          {step >= 2 && (
-            <p>
-              <Check /> Scope checked · Course access unresolved
+          </div>
+          <Sculpture />
+        </section>
+      )}
+      {hash === "part1" && (
+        <section className="split" id="part1">
+          <div>
+            <h2>How it works</h2>
+            {stages.map((s, i) => (
+              <button
+                key={s}
+                className={"line " + (i === step ? "selected" : "")}
+                onClick={() => set(i)}
+              >
+                0{i + 1} &nbsp; {s}
+                <ArrowRight />
+              </button>
+            ))}
+          </div>
+          <article className="panel demo">
+            <label>Illustrative conversation</label>
+            <p className="bubble">{story[0]}</p>
+            <img width="38" src="/mark.svg" alt="MissDesk" />
+            <p aria-live="polite" key={step}>
+              {step === 0
+                ? "Which program are you interested in?"
+                : story[step]}
             </p>
-          )}
-          {step === 4 ? (
-            <a className="btn primary" href="#appointments">
-              Explore appointments <ArrowRight />
-            </a>
-          ) : (
-            <button className="primary" onClick={() => set(step + 1)}>
-              Next stage <ArrowRight />
-            </button>
-          )}
-        </article>
-      </section>
-      <section id="part2">
-        <label>Institutional knowledge</label>
-        <h2>
-          Inside the <em>library.</em>
-        </h2>
-        <Metrics
-          items={{
-            "Downloaded sources": kb.downloaded_ok,
-            Pages: kb.total_pages_ok,
-            "Indexed passages": kb.chunks_indexed,
-            "Academic units":
-              kb.documents &&
-              new Set(kb.documents.map((d: Data) => d.academic_unit)).size,
-          }}
-        />
-        <p>
-          University of St. Thomas · Index built{" "}
-          {kb.built_at
-            ? new Date(kb.built_at * 1000).toLocaleDateString()
-            : "—"}
-        </p>
-        <a className="btn" href="#knowledge">
-          Browse sources <ArrowRight />
-        </a>
-      </section>
-      <section className="split" id="part3">
-        <div>
-          <label>AI governance</label>
-          <h2>
-            People stay <em>in control.</em>
-          </h2>
-          <a className="btn" href="#governance">
-            Explore safeguards <ArrowRight />
+            {step >= 1 && (
+              <div className="note">
+                <FileText /> Policy 205 · <mark>Non-degree admission</mark>
+              </div>
+            )}
+            {step >= 2 && (
+              <p>
+                <Check /> Scope checked · Course access unresolved
+              </p>
+            )}
+            {step === 4 ? (
+              <a className="btn primary" href="#appointments">
+                Explore appointments <ArrowRight />
+              </a>
+            ) : (
+              <button className="primary" onClick={() => set(step + 1)}>
+                Next stage <ArrowRight />
+              </button>
+            )}
+          </article>
+        </section>
+      )}
+      {hash === "part2" && (
+        <section id="part2">
+          <h2>Policy library</h2>
+          <Metrics
+            items={{
+              "Downloaded sources": kb.downloaded_ok,
+              Pages: kb.total_pages_ok,
+              "Indexed passages": kb.chunks_indexed,
+              "Academic units":
+                kb.documents &&
+                new Set(kb.documents.map((d: Data) => d.academic_unit)).size,
+            }}
+          />
+          <p>
+            University of St. Thomas · Index built{" "}
+            {kb.built_at
+              ? new Date(kb.built_at * 1000).toLocaleDateString()
+              : "—"}
+          </p>
+          <a className="btn" href="#knowledge">
+            Browse sources <ArrowRight />
           </a>
-        </div>
-        <div>
-          {Object.entries({
-            "Bounded execution":
-              "The agent has a limit of " +
-              (status.max_iterations ?? "—") +
-              " iterations. Tool errors can trigger replanning.",
-            "Human approval":
-              "Students review appointment changes and transcript emails before execution.",
-            "Evidence checks":
-              "Claim checks and source references help flag conflicting policies for human review.",
-            "Privacy and audit":
-              "Demo profiles separate conversations. Input checks guard against instruction overrides. Selected decisions are logged. Demo identities are switchable.",
-          }).map(([k, v]) => (
-            <details key={k}>
-              <summary>
-                {k}
-                <ChevronDown />
-              </summary>
-              <p>{v}</p>
-            </details>
-          ))}
-        </div>
-      </section>
-      <section id="part4">
-        <label>Evaluation · Local Llama</label>
-        <h2>
-          Measured <em>performance.</em>
-        </h2>
-        {r && (
-          <>
-            <Metrics
-              items={{
-                "Cases per run": r.total,
-                "Mean task success":
-                  report.model.aggregate.mean_pass_rate_pct + "%",
-                "Tool trajectory · run 1": r.trajectory_accuracy_pct + "%",
-                "Hybrid Hit@5": h.recall_at_5_pct + "%",
-                "Hybrid MRR": h.mrr,
-              }}
-            />
-            <p>
-              {report.model.generated_at.slice(0, 10)} ·{" "}
-              {report.model.runs_executed} model runs. P03 failed on citation
-              output. Retrieval measured separately on {h.queries_evaluated}{" "}
-              queries.
-            </p>
-          </>
-        )}
-        <a className="btn" href="#evaluation">
-          Evaluation Lab <ArrowRight />
-        </a>
-      </section>
+        </section>
+      )}
+      {hash === "part3" && (
+        <section className="split" id="part3">
+          <div>
+            <h2>Safeguards</h2>
+            <a className="btn" href="#governance">
+              Explore safeguards <ArrowRight />
+            </a>
+          </div>
+          <div>
+            {Object.entries({
+              "Bounded execution":
+                "The agent has a limit of " +
+                (status.max_iterations ?? "—") +
+                " iterations. Tool errors can trigger replanning.",
+              "Human approval":
+                "Students review appointment changes and transcript emails before execution.",
+              "Evidence checks":
+                "Claim checks and source references help flag conflicting policies for human review.",
+              "Privacy and audit":
+                "Demo profiles separate conversations. Input checks guard against instruction overrides. Selected decisions are logged. Demo identities are switchable.",
+            }).map(([k, v]) => (
+              <details key={k}>
+                <summary>
+                  {k}
+                  <ChevronDown />
+                </summary>
+                <p>{v}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+      )}
+      {hash === "part4" && (
+        <section id="part4">
+          <h2>Model results</h2>
+          {r && (
+            <>
+              <Metrics
+                items={{
+                  "Cases per run": r.total,
+                  "Mean task success":
+                    report.model.aggregate.mean_pass_rate_pct + "%",
+                  "Tool trajectory · run 1": r.trajectory_accuracy_pct + "%",
+                  "Hybrid Hit@5": h.recall_at_5_pct + "%",
+                  "Hybrid MRR": h.mrr,
+                }}
+              />
+              <p>
+                {report.model.generated_at.slice(0, 10)} ·{" "}
+                {report.model.runs_executed} model runs. P03 failed on citation
+                output. Retrieval measured separately on {h.queries_evaluated}{" "}
+                queries.
+              </p>
+            </>
+          )}
+          <a className="btn" href="#evaluation">
+            Evaluation Lab <ArrowRight />
+          </a>
+        </section>
+      )}
       <footer>
-        <Brand />
-        <h2>Bring your admissions questions.</h2>
-        <a className="btn primary" href="#assistant">
-          Launch MissDesk <ArrowRight />
-        </a>
-        <p>Independent academic prototype · No university endorsement</p>
+        <small>Independent academic project</small>
         <div className="row">
           <a href={repo}>GitHub</a>
           {["README", "ARCHITECTURE", "AI_USE_DISCLOSURE"].map((k) => (
             <a key={k} href={docs + k + ".md"}>
-              {k.replaceAll("_", " ")}
+              {k === "README"
+                ? "Docs"
+                : k === "ARCHITECTURE"
+                  ? "Architecture"
+                  : "AI use"}
             </a>
           ))}
         </div>
@@ -367,9 +344,7 @@ function App() {
       window.removeEventListener("focus", refresh);
     };
   }, []);
-  useEffect(() => {
-    document.getElementById(hash)?.scrollIntoView();
-  }, [hash]);
+
   const props = {
     ...data,
     theme,
@@ -380,7 +355,7 @@ function App() {
       ),
   };
   return !hash || hash === "home" || hash.startsWith("part") ? (
-    <Landing {...props} />
+    <Landing {...props} hash={hash} />
   ) : (
     <Suspense fallback={<p role="status">Opening workspace…</p>}>
       <Workspace {...props} hash={hash} />

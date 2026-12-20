@@ -525,7 +525,6 @@ export function Lab({ report }: Data) {
   );
   return (
     <>
-      <label>Local model · Separate from deterministic tests</label>
       <select
         aria-label="Evaluation run"
         value={selected}
@@ -535,7 +534,9 @@ export function Lab({ report }: Data) {
           choose("");
         }}
       >
-        <option value={0}>Reliability report · {model.generated_at}</option>
+        <option value={0}>
+          Local model · {new Date(model.generated_at).toLocaleString()}
+        </option>
         {runs.map((r, i) => (
           <option key={r.id} value={i + 1}>
             {r.suite} · {date(r.timestamp)}
@@ -550,31 +551,40 @@ export function Lab({ report }: Data) {
           "Tool trajectory": (s.trajectory_accuracy_pct ?? "—") + "%",
         }}
       />
-      {!r && (
-        <>
-          <p>
-            Run 1 above · {model.aggregate.mean_pass_rate_pct}% mean pass rate.
-            P03 failed on missing citation objects.
-          </p>
-          {model.runs.map((v: Data) => (
-            <details key={v.run_index}>
-              <summary>
-                Run {v.run_index} · {v.passed}/{v.total}
-                <meter
-                  min="0"
-                  max="100"
-                  value={v.pass_rate_pct}
-                  aria-label="Pass rate"
-                />
-                P95 {v.p95_latency_ms} ms
-              </summary>
-              P50 {v.p50_latency_ms} ms · Failures{" "}
-              {v.failed_case_ids.join(", ")}
-            </details>
-          ))}
-        </>
-      )}
-      <Latency runs={model.runs} />
+      <div className="comparisons">
+        <div className="panel">
+          <h3>Run history</h3>
+          {!r ? (
+            <>
+              <p>
+                {model.aggregate.mean_pass_rate_pct}% average · P03 missing
+                citations
+              </p>
+              {model.runs.map((v: Data) => (
+                <details key={v.run_index}>
+                  <summary>
+                    Run {v.run_index} · {v.passed}/{v.total}
+                    <meter
+                      min="0"
+                      max="100"
+                      value={v.pass_rate_pct}
+                      aria-label="Pass rate"
+                    />
+                    P95 {(v.p95_latency_ms / 1000).toFixed(1)} s
+                  </summary>
+                  P50 {v.p50_latency_ms} ms · Failures{" "}
+                  {v.failed_case_ids.join(", ")}
+                </details>
+              ))}
+            </>
+          ) : (
+            <p>
+              {r.suite} · {date(r.timestamp)}
+            </p>
+          )}
+        </div>
+        <Latency runs={model.runs} />
+      </div>
       <h2>Retrieval comparison</h2>
       <p>
         {search.generated_at.slice(0, 10)} ·{" "}
@@ -675,7 +685,7 @@ function Latency({ runs }: { runs: Data[] }) {
   const peak = Math.max(...runs.map((v) => v.p95_latency_ms));
   return (
     <article className="panel">
-      <label>Reliability study · Model latency</label>
+      <label>Latency · Reliability study</label>
       <h3>
         Run {index + 1} · Median{" "}
         {(runs[index].p50_latency_ms / 1000).toFixed(2)} s · P95{" "}
@@ -696,7 +706,7 @@ function Latency({ runs }: { runs: Data[] }) {
           </button>
         ))}
       </div>
-      <small>Median in emerald · 95th percentile in blue · Zero baseline</small>
+      <small>Median (green) · P95 (blue)</small>
     </article>
   );
 }

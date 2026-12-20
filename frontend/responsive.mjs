@@ -40,7 +40,7 @@ try {
     await p.goto("http://127.0.0.1:8766/");
     await p.waitForTimeout(700);
     await check(width, "hero");
-    await p.getByText("Launch MissDesk", { exact: true }).first().click();
+    await p.getByText("Start a chat", { exact: true }).first().click();
     await p.locator(".desk").waitFor();
     await p.goto("http://127.0.0.1:8766/#settings");
     await p.getByLabel("Demo student", { exact: true }).selectOption("Maya");

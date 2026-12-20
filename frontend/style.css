@@ -14,14 +14,10 @@
   --line: #d6e4df;
   --warn: #8b4b00;
   --red: #a02b2b;
-  --glass: color-mix(in srgb, var(--paper) 76%, transparent);
-  --shadow: 0 14px 46px #07372b0c, 0 2px 5px #07372b06;
   --radius: 22px;
   --ease: cubic-bezier(0.21, 0.75, 0.28, 1);
   --fast: 165ms var(--ease);
   --medium: 350ms var(--ease);
-  --blur: blur(22px);
-  --width: min(89%, 1312px);
   font:
     15px Geist,
     Arial,
@@ -195,13 +191,6 @@ p {
   color: var(--sub);
   margin: 1em 0;
 }
-em {
-  font-family: "Instrument Serif", serif;
-  font-weight: 400;
-  color: var(--green);
-  font-size: 1.19em;
-  letter-spacing: -0.035em;
-}
 small {
   display: block;
   font-size: 13px;
@@ -259,7 +248,6 @@ nav {
   isolation: isolate;
   padding-top: 22px;
   overflow: clip;
-  background: linear-gradient(110deg, var(--paper), transparent 60%);
 }
 .landing:before,
 .art:before,
@@ -276,8 +264,7 @@ nav {
 }
 nav,
 section,
-footer,
-.trust {
+footer {
   width: var(--width);
   margin: auto;
 }
@@ -327,10 +314,6 @@ section {
   line-height: 1.015;
   letter-spacing: -0.076em;
   margin: 26px 0;
-}
-.hero h1 em {
-  font-size: 1.2em;
-  line-height: 0.88;
 }
 .hero p {
   max-width: 510px;
@@ -459,7 +442,6 @@ section {
   background: var(--glass);
   border-radius: 32px;
 }
-.trust,
 .metrics {
   display: flex;
   align-items: center;
@@ -468,23 +450,8 @@ section {
   border-block: 1px solid var(--line);
   gap: 12px;
 }
-.trust div {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  font-weight: 520;
-  font-size: clamp(14px, 1.14vw, 18px);
-  flex: 1;
-}
-.trust div + div,
 .metrics div + div {
   border-left: 1px solid var(--line);
-}
-.trust svg {
-  color: var(--green);
-  width: 25px;
-  height: 25px;
 }
 .split {
   gap: 10%;
@@ -950,9 +917,6 @@ dialog header {
   .bar .plain {
     padding: 6px;
   }
-  .trust div {
-    gap: 7px;
-  }
 }
 @media (max-width: 960px) {
   .mobile {
@@ -986,9 +950,6 @@ dialog header {
   }
   .hero .btn {
     font-size: 14px;
-  }
-  .trust div {
-    font-size: 12px;
   }
   .bar {
     padding: 0 0 8px;
@@ -1060,9 +1021,6 @@ dialog header {
     min-height: 46px;
     gap: 6px;
   }
-  .hero label {
-    font-size: 10px;
-  }
   .art {
     margin: 10px auto 0;
     width: min(100%, 480px);
@@ -1075,20 +1033,11 @@ dialog header {
     font-size: 10px;
     bottom: -2%;
   }
-  .trust,
   .metrics {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 20px 4px;
   }
-  .trust div {
-    justify-content: start;
-    font-size: 11px;
-  }
-  .trust svg {
-    width: 19px;
-  }
-  .trust div + div,
   .metrics div + div {
     border: 0;
   }
@@ -1209,9 +1158,6 @@ dialog header {
   .compose .row {
     gap: 4px;
   }
-  .trust div {
-    font-size: 10px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -1242,18 +1188,11 @@ dialog header {
   .caption {
     bottom: 1%;
   }
-  .trust {
-    padding: 24px 0;
-  }
   .graph svg {
     max-height: none;
   }
 }
-@media (min-width: 741px) {
-  .hero h1 {
-    letter-spacing: -0.069em;
-  }
-}
+
 .graph .done rect {
   stroke: var(--green);
   stroke-dasharray: 4 3;
@@ -1296,5 +1235,494 @@ dialog header {
 @keyframes grow {
   from {
     transform: scaleY(0.01);
+  }
+}
+
+/* A common light source for the glass rims, contact shadows and background. */
+:root {
+  --width: min(90%, 1580px);
+  --glass: linear-gradient(125deg, #ffffffbb, #ffffff51 65%, #ffffff8c);
+  --rim: #ffffffeb;
+  --edge: #22564b33;
+  --glint: #ffffffed;
+  --shade: #103d3330;
+  --shadow:
+    inset 0 1px 1px var(--glint), inset 0 -2px 3px #39736f14,
+    0 0 0 1px var(--edge), 0 4px 8px -4px var(--shade),
+    0 18px 36px -12px var(--shade);
+  --blur: blur(24px) saturate(135%);
+  --haze:
+    radial-gradient(ellipse at 21% 28%, #f7fbfa, transparent 60%),
+    linear-gradient(125deg, #c4e8df, #dbf1ed 51%, #9ddccf);
+  --line: #1f63523b;
+  --ease: cubic-bezier(0.2, 0.76, 0.28, 1);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme="dark"] {
+  --haze: radial-gradient(ellipse at 63% 40%, #18574b, #061916 76%);
+  --glass: linear-gradient(125deg, #203f38c9, #0b211e99 62%, #142b28bb);
+  --rim: #defaf92e;
+  --edge: #011b187d;
+  --glint: #dcfffa45;
+  --shade: #0007;
+  --line: #cff5e431;
+}
+body {
+  background: var(--haze);
+}
+.landing,
+.shell {
+  background: transparent;
+  position: relative;
+  isolation: isolate;
+}
+.landing:before,
+.shell:before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  background: url("./tide.svg") center/100% 100% no-repeat;
+  z-index: -1;
+  pointer-events: none;
+}
+[data-theme="dark"] :is(.landing, .shell):before {
+  opacity: 0.23;
+}
+nav,
+aside,
+.bar,
+.sheet,
+.panel,
+.metrics,
+.compose form,
+dialog,
+.landing section,
+.empty .grid button,
+.sat,
+.caption {
+  background: var(--glass);
+  border: 1px solid var(--rim);
+  box-shadow: var(--shadow);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+}
+:is(.sheet, .landing section) :is(.metrics, .panel),
+dialog {
+  background: color-mix(in srgb, var(--paper) 75%, transparent) !important;
+}
+button,
+.btn,
+select,
+input {
+  border-radius: 15px;
+  font-weight: 490;
+  background-color: color-mix(in srgb, var(--paper) 78%, transparent);
+}
+button,
+.btn {
+  transition:
+    transform 240ms var(--ease),
+    background-color 200ms,
+    box-shadow 240ms,
+    border-color 200ms;
+}
+.primary,
+.hero .btn:not(.primary) {
+  box-shadow:
+    inset 0 1px 1px #fff7,
+    inset 0 -2px 3px #04221c18,
+    0 3px 6px #05352a18,
+    0 10px 22px -9px #05352a52;
+}
+.primary {
+  background: linear-gradient(160deg, #008068, #00503e);
+  border-color: #005041;
+  color: white;
+}
+.plain,
+.theme,
+.desktop,
+.mobile,
+.line,
+.account {
+  background: transparent;
+}
+h1,
+h2,
+h3,
+.brand {
+  letter-spacing: -0.035em;
+  font-weight: 540;
+}
+.brand {
+  font-weight: 610;
+}
+.landing {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(20px, 4vh, 56px);
+  padding: clamp(16px, 4vh, 58px) 0 20px;
+}
+nav {
+  position: relative;
+  top: 0;
+  margin: 0 auto;
+  border-radius: 26px;
+}
+.links a {
+  color: var(--sub);
+  font-weight: 470;
+}
+.links a[aria-current] {
+  color: var(--green);
+  font-weight: 620;
+}
+.landing section {
+  border-radius: clamp(26px, 3vw, 52px);
+  padding: clamp(32px, 5vw, 90px);
+  animation: appear 0.48s var(--ease);
+}
+.landing .hero {
+  padding: 0 4% 0 min(6%, 105px);
+  min-height: clamp(540px, 69svh, 890px);
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--paper) 68%, transparent),
+    color-mix(in srgb, var(--paper) 16%, transparent)
+  );
+  box-shadow:
+    var(--shadow),
+    0 44px 80px -30px var(--shade);
+}
+.hero h1 {
+  letter-spacing: -0.057em;
+  font-size: clamp(44px, 5.1vw, 98px);
+  font-weight: 480;
+  line-height: 1.1;
+  margin: 0;
+}
+.hero h1 span {
+  color: var(--green);
+  font-weight: 550;
+}
+.hero p {
+  font-size: clamp(18px, 1.45vw, 25px);
+  max-width: 35ch;
+  line-height: 1.47;
+  font-weight: 400;
+  margin: 24px 0 36px;
+}
+.art {
+  max-width: 740px;
+  justify-self: center;
+}
+.sat {
+  background: var(--glass);
+  border-radius: 28%;
+}
+.caption {
+  bottom: 5%;
+}
+footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 6px 10px;
+  gap: 12px;
+  margin: 0 auto;
+}
+footer .row {
+  gap: 22px;
+}
+footer small,
+footer a {
+  color: var(--ink);
+  font-size: 13px;
+}
+.landing h2 {
+  font-weight: 500;
+  font-size: clamp(32px, 3.3vw, 54px);
+  margin-top: 0;
+}
+.landing section .line {
+  border-radius: 14px;
+  border-bottom: 0;
+}
+.selected {
+  box-shadow:
+    inset 0 1px 2px var(--glint),
+    0 1px 4px #063d3324;
+  background: var(--mint) !important;
+}
+.shell {
+  max-width: 1980px;
+  margin: auto;
+  padding: 22px;
+  gap: 22px;
+}
+aside {
+  border-radius: 28px;
+}
+.bar {
+  padding: 8px 16px;
+  margin: 0 12px 6px;
+  border-radius: 21px;
+}
+.bar strong {
+  font-weight: 500;
+}
+.view.sheet {
+  width: min(94%, 1370px);
+  padding: clamp(22px, 3vw, 54px);
+  margin: 30px auto 64px;
+  border-radius: 30px;
+  background-color: color-mix(in srgb, var(--paper) 35%, transparent);
+}
+.sheet h1 {
+  font-size: clamp(30px, 2.7vw, 46px);
+  margin: 0 0 20px;
+}
+.comparisons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+}
+.comparisons article.panel,
+.comparisons .panel {
+  min-width: 0;
+  margin: 10px 0;
+  padding: 24px;
+}
+.comparisons h3 {
+  font-size: 19px;
+}
+.comparisons summary {
+  gap: 10px;
+  font-size: 14px;
+}
+.panel,
+.metrics {
+  box-shadow: var(--shadow);
+}
+.metrics strong {
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+.empty .grid {
+  width: min(100%, 660px);
+  gap: 20px;
+}
+.empty .grid button {
+  border-radius: 20px;
+  padding: 24px;
+  font-size: 16px;
+}
+.empty h1 {
+  font-weight: 490;
+}
+.compose form {
+  background-color: color-mix(in srgb, var(--paper) 48%, transparent);
+  border-radius: 25px;
+  padding: 18px;
+}
+.compose > small {
+  color: var(--ink);
+  margin-top: 14px;
+}
+button:hover:not(:disabled),
+.btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow);
+}
+button:active:not(:disabled),
+.btn:active {
+  transform: scale(0.98);
+}
+@media (min-width: 2000px) {
+  .shell {
+    padding-block: 4vh;
+  }
+  .bar {
+    margin-inline: 42px;
+  }
+  .view.sheet {
+    margin-top: 44px;
+  }
+  .view.chat,
+  .compose {
+    width: min(96%, 980px);
+  }
+  .links {
+    font-size: 16px;
+  }
+}
+@media (max-width: 1250px) {
+  .comparisons {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .shell {
+    padding: 12px;
+    gap: 8px;
+  }
+  .hero .btn {
+    font-size: 14px;
+    padding: 10px 13px;
+  }
+}
+@media (max-width: 960px) {
+  .shell {
+    padding: 9px;
+  }
+  .bar {
+    margin: 0 0 5px;
+    padding: 5px 7px;
+  }
+  .landing .hero {
+    padding: 28px;
+  }
+  .hero .btn {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .links.open {
+    z-index: 6;
+  }
+  .empty .grid button {
+    padding: 16px;
+  }
+}
+@media (max-width: 740px) {
+  .landing {
+    gap: 18px;
+    padding: 12px 0 16px;
+  }
+  .landing .hero {
+    padding: 34px 18px 16px;
+    text-align: center;
+  }
+  .hero h1 {
+    font-size: clamp(37px, 9.4vw, 56px);
+  }
+  .hero p {
+    font-size: 16px;
+    margin: 16px auto 24px;
+  }
+  .hero .row {
+    justify-content: center;
+  }
+  .hero .btn {
+    gap: 6px;
+    font-size: 12px;
+    min-height: 43px;
+  }
+  .hero .btn svg {
+    width: 15px;
+  }
+  .caption {
+    bottom: 0;
+  }
+  .art {
+    margin-top: 8px;
+  }
+  .landing section {
+    padding: 22px;
+  }
+  .landing .split > div:first-child {
+    margin-bottom: 22px;
+  }
+  footer {
+    justify-content: center;
+    padding: 0;
+  }
+  footer .row {
+    gap: 14px;
+  }
+  .empty .grid {
+    gap: 10px;
+  }
+  .empty .grid button {
+    font-size: 14px;
+    padding: 12px;
+  }
+  .view.sheet {
+    width: 97%;
+    padding: 15px;
+    margin: 14px auto 42px;
+    border-radius: 22px;
+  }
+  .sheet .panel {
+    padding: 14px;
+  }
+  .shell {
+    padding: 6px;
+  }
+  .compose form {
+    padding: 9px;
+  }
+  .compose > small {
+    margin-top: 6px;
+  }
+  .bar strong {
+    line-height: 1.15;
+  }
+  .comparisons summary {
+    flex-wrap: wrap;
+  }
+  .landing .hero .btn {
+    border-radius: 13px;
+  }
+}
+.view.sheet {
+  flex: none;
+}
+.landing .hero {
+  overflow: clip;
+}
+.answer {
+  padding: clamp(16px, 2vw, 28px);
+  border: 1px solid var(--rim);
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--paper) 91%, transparent);
+  box-shadow: var(--shadow);
+  margin-bottom: 12px;
+}
+.caption {
+  color: var(--ink);
+}
+.empty .grid button {
+  justify-content: flex-start;
+}
+.compose > small {
+  font-weight: 500;
+}
+@media (max-width: 740px) {
+  .art {
+    max-width: 390px;
+  }
+  .hero .intro .row {
+    gap: 6px;
+  }
+  .landing .hero {
+    min-height: 0;
+    padding-bottom: 26px;
+  }
+  .art .caption {
+    bottom: 0;
+  }
+  .intro .row a {
+    font-size: 12px;
+  }
+}
+@media (min-width: 741px) and (max-width: 960px) {
+  .hero h1 {
+    font-size: 5vw;
+  }
+  .hero p {
+    font-size: 17px;
   }
 }

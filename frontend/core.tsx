@@ -94,7 +94,9 @@ export default function Core({ stage }: { stage: number }) {
     logo.renderOrder = 5;
     logo.rotation.x = -Math.PI / 2;
     group.add(logo);
-    let visible = false,
+    let targetX = 0,
+      targetY = 0,
+      visible = false,
       frame = 0,
       x = 0,
       y = 0,
@@ -104,6 +106,8 @@ export default function Core({ stage }: { stage: number }) {
     function draw(now: number) {
       if (disposed) return;
       const t = reduced.matches ? 0 : now * 0.001;
+      x += (targetX - x) * 0.09;
+      y += (targetY - y) * 0.09;
       group.rotation.y = -Math.PI / 4 + x * 0.14;
       group.rotation.x = y * 0.08;
       layers.forEach((m, i) => {
@@ -117,7 +121,7 @@ export default function Core({ stage }: { stage: number }) {
     }
     function tick(now: number) {
       if (!visible || document.hidden) return;
-      if (now - last > (innerWidth < 640 ? 48 : 32)) {
+      if (now - last > (innerWidth < 640 ? 30 : 15)) {
         draw(now);
         last = now;
       }
@@ -143,11 +147,14 @@ export default function Core({ stage }: { stage: number }) {
     ro.observe(el);
     const move = (e: PointerEvent) => {
       if (!reduced.matches) {
-        x = e.offsetX / el.clientWidth - 0.5;
-        y = e.offsetY / el.clientWidth - 0.5;
+        targetX = e.offsetX / el.clientWidth - 0.5;
+        targetY = e.offsetY / el.clientWidth - 0.5;
       }
     };
     canvas.onpointermove = move;
+    canvas.onpointerleave = () => {
+      targetX = targetY = 0;
+    };
     document.addEventListener("visibilitychange", start);
     reduced.addEventListener("change", start);
     return () => {

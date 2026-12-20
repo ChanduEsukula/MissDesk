@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 1000" preserveAspectRatio="none">
+<defs>
+<linearGradient id="a" x2=".2" y2="1"><stop stop-color="#0ca389" stop-opacity=".58"/><stop offset=".42" stop-color="#a0f5da" stop-opacity=".15"/><stop offset="1" stop-color="white" stop-opacity=".64"/></linearGradient>
+<linearGradient id="b" x2=".85" y2=".65"><stop stop-color="#f6fffd" stop-opacity=".9"/><stop offset=".54" stop-color="#b5eadd" stop-opacity=".2"/><stop offset="1" stop-color="#009e89" stop-opacity=".55"/></linearGradient>
+<linearGradient id="c" x2=".25" y2="1"><stop stop-color="white" stop-opacity=".82"/><stop offset=".48" stop-color="#93dfe6" stop-opacity=".3"/><stop offset="1" stop-color="#289a84" stop-opacity=".34"/></linearGradient>
+</defs>
+<g stroke="white" stroke-opacity=".72" stroke-width="2">
+<path fill="url(#c)" d="M-5 180C350 326 567 -65 1210 -12L-5 -12Z"/>
+<path fill="url(#a)" d="M-5 542C385 1004 923 592 1307 490Q1520 427 1810 635V1010H-5Z"/>
+<path fill="url(#b)" d="M-5 702C705 1250 1186 278 1810 83V1010H-5Z"/>
+<path fill="url(#c)" d="M-5 975C828 793 1262 1069 1810 309V1010H-5Z"/>
+<path fill="url(#a)" d="M583 1010C969 704 1385 1146 1810 666V1010Z"/>
+</g></svg>
