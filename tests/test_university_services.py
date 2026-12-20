@@ -234,8 +234,8 @@ def test_conversational_routing_greetings_escalation_and_draft_not_sent(isolated
 
 def test_multicolumn_pdf_course_integrity_seis_631_and_633():
     """Verify page 47 two-column layout: SEIS 631 requires SEIS 603, SEIS 633 has Prerequisite: None."""
-    c631 = rag.rag_index.lookup_course("SEIS 631")
-    c633 = rag.rag_index.lookup_course("SEIS 633")
+    c631 = rag.rag_index.lookup_course("SEIS 631")["matches"]
+    c633 = rag.rag_index.lookup_course("SEIS 633")["matches"]
     assert c631 and c633
     assert "SEIS 603" in c631[0]["prerequisites"]
     assert c631[0]["credits"] == "3"
@@ -279,4 +279,4 @@ def test_gemini_provider_status_and_cost_estimate_without_credentials(monkeypatc
     assert st["preferred_cloud_embedding"] == "gemini-embedding-2"
     est = llm_provider.estimate_indexing_and_eval_cost(chunk_count=4234, eval_turns=50)
     assert est["indexing"]["chunks"] == 4234
-    assert est["total_estimated_list_cost_usd"] > 0.0
+    assert est["total_estimated_standard_cost_usd"] > 0.0

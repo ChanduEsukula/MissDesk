@@ -1086,20 +1086,102 @@ class PolicyRAGIndex:
             r["parent_text"] = parent_map.get(r.get("parent_id", ""), r["text"])
         return out
 
-    def lookup_course(self, course_code: str) -> List[Dict[str, Any]]:
-        """Retrieve individually verified structured course records by normalized course code (e.g. 'SEIS 633')."""
+    def lookup_course(self, query_or_code: str, context_prefix: str = "") -> Dict[str, Any]:
+        """Retrieve individually verified structured course records by code, title, or contextual number.
+
+        Supports 'SEIS633', 'SEIS 633', 'seis-633', 'Agentic AI', or '633' (with context_prefix='SEIS').
+        Distinguishes explicit_no_prerequisites, prerequisite_listed, not_specified_in_catalog, and ambiguous_multiple_matches.
+        """
+        if not self.chunks_db.exists():
+            return {"status": "unavailable", "matches": []}
+        raw = (query_or_code or "").strip()
+        # 1. Try explicit DEPT + NUM pattern (SEIS633, SEIS 633, seis-633)
+        m = re.search(r"\b([A-Za-z]{3,4})\s*[-]?\s*(\d{3}[A-Za-z]?)\b", raw)
+        conn = sqlite3.connect(self.chunks_db)
+        conn.row_factory = sqlite3.Row
+        rows = []
+        try:
+            if m:
+                code = f"{m.group(1).upper()} {m.group(2).upper()}"
+                rows = conn.execute("SELECT * FROM courses WHERE course_code = ?", (code,)).fetchall()
+            else:
+                # 2. Try abbreviated 3-digit course number with conversation prefix (e.g. '633' + 'SEIS')
+                num_m = re.search(r"\b(\d{3}[A-Za-z]?)\b", raw)
+                if num_m and context_prefix:
+                    code = f"{context_prefix.upper()} {num_m.group(1).upper()}"
+                    rows = conn.execute("SELECT * FROM courses WHERE course_code = ?", (code,)).fetchall()
+                if not rows and num_m:
+                    rows = conn.execute("SELECT * FROM courses WHERE course_code LIKE ?", (f"% {num_m.group(1).upper()}",)).fetchall()
+                # 3. Try course title match (e.g. 'Agentic AI')
+                if not rows and len(raw) >= 4:
+                    cleaned = re.sub(r"\b(?:what|is|are|the|prerequisites?|for|credits?|how|many|course|class|before|taking|need)\b", "", raw, flags=re.I)
+                    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ?.,")
+                    if len(cleaned) >= 4:
+                        rows = conn.execute(
+                            "SELECT * FROM courses WHERE lower(course_title) LIKE ? LIMIT 6",
+                            (f"%{cleaned.lower()}%",),
+                        ).fetchall()
+        except Exception:
+            rows = []
+        finally:
+            conn.close()
+
+        matches = []
+        for r in rows:
+            d = dict(r)
+            p_raw = (d.get("prerequisites") or "").strip()
+            p_low = p_raw.lower()
+            if p_low == "none":
+                prereq_status = "explicit_no_prerequisites"
+            elif not p_raw or "not specified" in p_low:
+                prereq_status = "not_specified_in_catalog"
+            else:
+                prereq_status = "prerequisite_listed"
+            d["prerequisite_status"] = prereq_status
+            d["human_label"] = format_human_citation_label(
+                d["title"], d["academic_year"], int(d["page_start"]), int(d["page_end"])
+            )
+            matches.append(d)
+
+        unique_codes = list(dict.fromkeys(m["course_code"] for m in matches))
+        if not matches:
+            status = "not_found"
+        elif len(unique_codes) > 1:
+            status = "ambiguous_multiple_matches"
+        else:
+            status = "exact_match"
+        return {"status": status, "unique_codes": unique_codes, "matches": matches}
+
+    def search_courses(self, query: str, academic_unit: Optional[str] = None, limit: int = 6) -> List[Dict[str, Any]]:
+        """Search structured course records by code, title, or description."""
         if not self.chunks_db.exists():
             return []
-        norm = re.sub(r"\b([A-Za-z]{3,4})\s*-?\s*(\d{3}[A-Za-z]?)\b", lambda m: f"{m.group(1).upper()} {m.group(2).upper()}", (course_code or "").strip())
+        tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9]{2,}", query or "") if t.lower() not in grounding.STOPWORDS]
+        if not tokens:
+            return []
         conn = sqlite3.connect(self.chunks_db)
         conn.row_factory = sqlite3.Row
         try:
-            rows = conn.execute("SELECT * FROM courses WHERE course_code = ?", (norm,)).fetchall()
-            return [dict(r) for r in rows]
+            all_rows = conn.execute("SELECT * FROM courses").fetchall()
         except Exception:
             return []
         finally:
             conn.close()
+        unit_low = (academic_unit or "").strip().lower()
+        scored = []
+        for r in all_rows:
+            d = dict(r)
+            if unit_low and unit_low not in (d["academic_unit"] + " " + d["title"]).lower():
+                continue
+            hay = (d["course_code"] + " " + d["course_title"] + " " + d["description"]).lower()
+            sc = sum(3 if t in d["course_code"].lower() else (2 if t in d["course_title"].lower() else 1) for t in tokens if t in hay)
+            if sc > 0:
+                d["human_label"] = format_human_citation_label(
+                    d["title"], d["academic_year"], int(d["page_start"]), int(d["page_end"])
+                )
+                scored.append((sc, d))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [d for _, d in scored[:limit]]
 
     def _keyword_search(self, query: str, top_k: int = 30) -> List[Tuple[str, float]]:
         if not self.chunks_db.exists():
@@ -1161,16 +1243,24 @@ class PolicyRAGIndex:
             }
 
         t0 = time.monotonic()
+        titles = [f"{r['title']} ({r['academic_unit']}, {r['academic_year']}, {r['section']})" for r in rows]
         texts = [
-            f"{r['title']} | {r['academic_unit']} | {r['academic_year']} | {r['section']}"
-            + (f" | {r['course_codes']}" if r["course_codes"] else "")
-            + f"\n{r['text']}"
+            (f"[{r['course_codes']}] " if r["course_codes"] else "") + r["text"]
             for r in rows
         ]
-        mat = llm_provider.embed_texts_gemini(texts, task_type="RETRIEVAL_DOCUMENT", batch_size=32)
+        mat, emb_meta = llm_provider.embed_texts_gemini(
+            texts=texts,
+            titles=titles,
+            mode="document",
+            batch_size=16,
+            use_cache=not force,
+        )
         idx = faiss.IndexFlatIP(mat.shape[1])
         idx.add(mat)
-        faiss.write_index(idx, str(self.gemini_faiss_path))
+        # Atomic index replacement so partial writes never corrupt the existing Gemini FAISS index
+        tmp_path = self.gemini_faiss_path.with_suffix(".index.tmp")
+        faiss.write_index(idx, str(tmp_path))
+        tmp_path.replace(self.gemini_faiss_path)
         self._gemini_faiss_index = idx
 
         conn = sqlite3.connect(self.chunks_db)
@@ -1189,6 +1279,7 @@ class PolicyRAGIndex:
             "embedding_model": llm_provider.GEMINI_EMBEDDING_MODEL,
             "dimension": int(mat.shape[1]),
             "schema_version": CHUNK_SCHEMA_VERSION,
+            "validation": emb_meta,
             "build_seconds": round(time.monotonic() - t0, 2),
         }
 
@@ -1210,7 +1301,7 @@ class PolicyRAGIndex:
                     if g_idx.ntotal == len(self._chunk_ids):
                         self._gemini_faiss_index = g_idx
                 if self._gemini_faiss_index is not None:
-                    q_vec = llm_provider.embed_texts_gemini([query], task_type="RETRIEVAL_QUERY", batch_size=1)
+                    q_vec, _ = llm_provider.embed_texts_gemini([query], mode="query", batch_size=1, use_cache=True)
                     scores, indices = self._gemini_faiss_index.search(q_vec, min(top_k, len(self._chunk_ids)))
                     out: List[Tuple[str, float]] = []
                     for idx, sc in zip(indices[0], scores[0]):

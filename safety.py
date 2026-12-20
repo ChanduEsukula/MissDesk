@@ -22,6 +22,12 @@ READ_AND_PROPOSE_TOOLS = frozenset(
         "get_academic_calendar",
         "search_campus_events",
         "find_department_contact",
+        "lookup_course",
+        "search_courses",
+        "get_course_prerequisites",
+        "get_course_credit_value",
+        "get_program_requirements",
+        "compare_program_requirements",
     }
 )
 

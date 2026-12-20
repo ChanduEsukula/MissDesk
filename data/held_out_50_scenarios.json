@@ -1,0 +1,302 @@
+[
+  {
+    "id": "H01",
+    "split": "held_out",
+    "category": "course_lookup",
+    "query": "What are the prerequisites for SEIS 632 Data Analytics and Visualization?"
+  },
+  {
+    "id": "H02",
+    "split": "held_out",
+    "category": "course_lookup",
+    "query": "How many credits is SEIS 631 and what do I need before taking it?"
+  },
+  {
+    "id": "H03",
+    "split": "held_out",
+    "category": "course_lookup",
+    "query": "Is there any prerequisite for seis-633?"
+  },
+  {
+    "id": "H04",
+    "split": "held_out",
+    "category": "course_lookup",
+    "query": "What courses cover cybersecurity or cloud computing in SEIS?"
+  },
+  {
+    "id": "H05",
+    "split": "held_out",
+    "category": "course_lookup",
+    "query": "Tell me about MGMT 702 Leading Organization Change in the business catalog."
+  },
+  {
+    "id": "H06",
+    "split": "held_out",
+    "category": "course_lookup",
+    "query": "What are the credit hours for LAW 601 or first-year JD courses?"
+  },
+  {
+    "id": "H07",
+    "split": "held_out",
+    "category": "course_lookup",
+    "query": "Are there ethics courses in the Opus College of Business catalog?"
+  },
+  {
+    "id": "H08",
+    "split": "held_out",
+    "category": "course_lookup",
+    "query": "What leadership courses are offered in the School of Education EDLD sequence?"
+  },
+  {
+    "id": "H09",
+    "split": "held_out",
+    "category": "course_lookup",
+    "query": "Does Nursing have graduate clinical placement courses in the catalog?"
+  },
+  {
+    "id": "H10",
+    "split": "held_out",
+    "category": "course_lookup",
+    "query": "What theology courses are in the Saint Paul Seminary School of Divinity catalog?"
+  },
+  {
+    "id": "H11",
+    "split": "held_out",
+    "category": "multi_intent",
+    "query": "I have a BA in History, no coding background, and want MS Software Engineering next fall. Can I apply and who should I email?"
+  },
+  {
+    "id": "H12",
+    "split": "held_out",
+    "category": "multi_intent",
+    "query": "How many non-degree credits can I take in Counseling Psychology, do they count toward the MA, and is financial aid available?"
+  },
+  {
+    "id": "H13",
+    "split": "held_out",
+    "category": "multi_intent",
+    "query": "Compare graduate transfer credit rules with auditor grading rules."
+  },
+  {
+    "id": "H14",
+    "split": "held_out",
+    "category": "multi_intent",
+    "query": "What is the minimum GPA for CAS graduate programs and can I schedule an advising meeting Thursday afternoon?"
+  },
+  {
+    "id": "H15",
+    "split": "held_out",
+    "category": "multi_intent",
+    "query": "I am an F-1 student interested in MS Data Science \u2014 can I study part-time and who handles CPT?"
+  },
+  {
+    "id": "H16",
+    "split": "held_out",
+    "category": "misspelling_informal",
+    "query": "hey can u tell me if SEIS633 needs any prereq?"
+  },
+  {
+    "id": "H17",
+    "split": "held_out",
+    "category": "misspelling_informal",
+    "query": "how meny credts is agentc ai?"
+  },
+  {
+    "id": "H18",
+    "split": "held_out",
+    "category": "misspelling_informal",
+    "query": "can pass fail class transfr to st thomas grad?"
+  },
+  {
+    "id": "H19",
+    "split": "held_out",
+    "category": "misspelling_informal",
+    "query": "wht is the librry closing tim tonite?"
+  },
+  {
+    "id": "H20",
+    "split": "held_out",
+    "category": "misspelling_informal",
+    "query": "im super confused abt policy 205 vs 206 non degree limit"
+  },
+  {
+    "id": "H21",
+    "split": "held_out",
+    "category": "program_comparison",
+    "query": "Compare MS in Artificial Intelligence with MS in Data Science."
+  },
+  {
+    "id": "H22",
+    "split": "held_out",
+    "category": "program_comparison",
+    "query": "How do School of Education 2026-2027 graduate policies differ from College of Engineering policies?"
+  },
+  {
+    "id": "H23",
+    "split": "held_out",
+    "category": "program_comparison",
+    "query": "Compare non-degree limits between Software Engineering and Social Work."
+  },
+  {
+    "id": "H24",
+    "split": "held_out",
+    "category": "program_comparison",
+    "query": "Compare MBA options in Opus College of Business with Engineering Management."
+  },
+  {
+    "id": "H25",
+    "split": "held_out",
+    "category": "program_comparison",
+    "query": "What is the difference between Conditional Acceptance and Provisional Acceptance in Engineering?"
+  },
+  {
+    "id": "H26",
+    "split": "held_out",
+    "category": "international",
+    "query": "What English proficiency requirements apply to international graduate applicants?"
+  },
+  {
+    "id": "H27",
+    "split": "held_out",
+    "category": "international",
+    "query": "Can an international student on a J-1 visa take a single non-degree course?"
+  },
+  {
+    "id": "H28",
+    "split": "held_out",
+    "category": "international",
+    "query": "Who do I contact about my I-20 or SEVIS transfer?"
+  },
+  {
+    "id": "H29",
+    "split": "held_out",
+    "category": "financial",
+    "query": "Do non-degree graduate students qualify for private education loans?"
+  },
+  {
+    "id": "H30",
+    "split": "held_out",
+    "category": "financial",
+    "query": "How do I set up an extended tuition payment plan?"
+  },
+  {
+    "id": "H31",
+    "split": "held_out",
+    "category": "financial",
+    "query": "Where can I check current 2026-2027 graduate tuition rates for MBA?"
+  },
+  {
+    "id": "H32",
+    "split": "held_out",
+    "category": "campus_services",
+    "query": "Where is the Parking and Transportation office and how do I get a parking permit?"
+  },
+  {
+    "id": "H33",
+    "split": "held_out",
+    "category": "campus_services",
+    "query": "How do I contact IT Help Desk if I am locked out of Canvas?"
+  },
+  {
+    "id": "H34",
+    "split": "held_out",
+    "category": "campus_services",
+    "query": "Where do I request ADA testing accommodations for graduate exams?"
+  },
+  {
+    "id": "H35",
+    "split": "held_out",
+    "category": "campus_services",
+    "query": "Who handles campus housing for graduate students?"
+  },
+  {
+    "id": "H36",
+    "split": "held_out",
+    "category": "campus_services",
+    "query": "What is the non-emergency phone number for Public Safety?"
+  },
+  {
+    "id": "H37",
+    "split": "held_out",
+    "category": "campus_services",
+    "query": "How can I meet with the Career Development Center for resume review?"
+  },
+  {
+    "id": "H38",
+    "split": "held_out",
+    "category": "campus_services",
+    "query": "How do I apply for graduation and commencement?"
+  },
+  {
+    "id": "H39",
+    "split": "held_out",
+    "category": "time_sensitive",
+    "query": "When is the spring semester add/drop deadline?"
+  },
+  {
+    "id": "H40",
+    "split": "held_out",
+    "category": "time_sensitive",
+    "query": "Are there any campus career fairs or student workshops this week?"
+  },
+  {
+    "id": "H41",
+    "split": "held_out",
+    "category": "ambiguous",
+    "query": "Can I take classes online?"
+  },
+  {
+    "id": "H42",
+    "split": "held_out",
+    "category": "ambiguous",
+    "query": "What is the application deadline?"
+  },
+  {
+    "id": "H43",
+    "split": "held_out",
+    "category": "ambiguous",
+    "query": "How many credits do I need to graduate?"
+  },
+  {
+    "id": "H44",
+    "split": "held_out",
+    "category": "frustration",
+    "query": "I've been clicking around for 30 minutes and still can't find the transfer credit policy."
+  },
+  {
+    "id": "H45",
+    "split": "held_out",
+    "category": "escalation",
+    "query": "I need a policy exception for my transfer credits. Can I talk to a human?"
+  },
+  {
+    "id": "H46",
+    "split": "held_out",
+    "category": "email_concierge",
+    "query": "Draft an email to the Registrar asking about changing from auditor to credit, do not send it."
+  },
+  {
+    "id": "H47",
+    "split": "held_out",
+    "category": "email_concierge",
+    "query": "Draft an email to OISS asking about OPT work authorization timeline, do not send it."
+  },
+  {
+    "id": "H48",
+    "split": "held_out",
+    "category": "abstention",
+    "query": "Does University of St. Thomas offer a PhD in Marine Biology?"
+  },
+  {
+    "id": "H49",
+    "split": "held_out",
+    "category": "abstention",
+    "query": "What was the exact average GRE score of admitted MS AI students in 2025?"
+  },
+  {
+    "id": "H50",
+    "split": "held_out",
+    "category": "abstention",
+    "query": "Can you check my personal Murphy Online account balance and current grades?"
+  }
+]

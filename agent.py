@@ -11,6 +11,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
+import agentic_rag
 import config
 import contact_directory
 import customer_service
@@ -49,6 +50,7 @@ class AgentState(TypedDict):
     email_draft: Optional[Dict[str, Any]]
     escalation_case: Optional[Dict[str, Any]]
     mcp_verified_urls: List[Dict[str, Any]]
+    agentic_telemetry: Dict[str, Any]
     direct_handled: bool
     iteration: int
     retries: int
@@ -606,28 +608,104 @@ def observe_and_guard(state: AgentState) -> Dict[str, Any]:
         direct_res = customer_service.handle_time_sensitive_live(message, recent_msgs)
     elif route == "human_escalation":
         direct_res = customer_service.handle_human_escalation_request(student, conv_id, message, recent_msgs)
+    elif _LLM_OVERRIDE is None and route in ("academic_rag", "scheduling"):
+        # Connect Structured Course DB + Adaptive & Corrective Agentic RAG directly into production /chat!
+        # Preserve pure scheduling turns (no academic/course/clinic question) for the existing scheduling ReAct loop.
+        is_pure_scheduling = (
+            route == "scheduling"
+            and not re.search(r"\b(?:gpa|credit|credits|prerequisite|seis|megr|tuition|policy|non-degree|transfer|calculus|engineering|ai|mba|msw|law|clinic|immunization)\b", message, re.I)
+        )
+        # Keep simple single-fact non-degree policy_scope lookups compatible while routing courses, multi-intent,
+        # frustration, clinic contacts, tuition, and corrective academic queries through Agentic RAG.
+        scope_check = policy_scope.resolve(message, recent_msgs)
+        is_simple_nondegree = bool(scope_check.source) and not (
+            message.count("?") >= 2
+            or bool(re.search(r"\b(?:seis|megr|etls|mbac|cpsy|educ|laws|theo|pubh|nurs|musg)\s*-?\s*\d{3}|agentic\s+ai|calculus|tuition|cost|frustrated|repeating|immunization|clinic|and\s+(?:can|will|what|how|book|schedule)\b", message, re.I))
+        )
+        if not is_pure_scheduling and not is_simple_nondegree:
+            ar = agentic_rag.run_agentic_rag_turn(
+                student=student,
+                conversation_id=conv_id,
+                message=message,
+                recent_messages=recent_msgs,
+                allow_live_mcp=True,
+            )
+            # If the message ALSO explicitly asked to book/schedule an advising appointment (multi-intent!),
+            # check availability and attach real human-approval slot offers without dropping the academic answer.
+            extra_offers: List[Dict[str, Any]] = []
+            if "scheduling" in (ar.get("plan", {}).get("secondary_intents") or []):
+                hard = tools.extract_hard_scheduling_constraints(message)
+                avail = tools.check_calendar_availability(
+                    tools.CheckCalendarAvailabilityInput(
+                        student=student,
+                        preferred_day=hard.get("preferred_day") or "earliest",
+                        period=hard.get("period") or "any",
+                        exact_time=hard.get("exact_time"),
+                        min_time=hard.get("min_time"),
+                        max_time=hard.get("max_time"),
+                        excluded_weekdays=hard.get("excluded_weekdays") or [],
+                        next_week_only=bool(re.search(r"\bnext\s+week\b", message, re.I)),
+                    )
+                )
+                slots = [s["slot"] for s in (avail.get("available_slots") or [])][:3]
+                if slots:
+                    prop = tools.propose_appointment(
+                        tools.ProposeAppointmentInput(student=student, action_type="book", slots=slots)
+                    )
+                    extra_offers = prop.get("offers") or []
+                    ar["reply"] = ar["reply"] + "\n\nI also found open advising times matching your request — select one below to review and confirm."
+            direct_res = {
+                "reply": ar["reply"],
+                "route": "agentic_corrective_rag",
+                "evidence_status": ar["evidence_status"],
+                "citations": ar["citations"],
+                "recommended_department": ar["recommended_department"],
+                "actions": ar["actions"],
+                "mcp_verified_urls": ar["mcp_verified_urls"],
+                "progress_stage": "Adaptive & Corrective RAG completed",
+                "extra_trace": ar["trace"],
+                "extra_tokens": ar["tokens"],
+                "extra_offers": extra_offers,
+                "agentic_telemetry": {
+                    "plan": ar["plan"],
+                    "evidence_evaluation": ar["evidence_evaluation"],
+                    "retrieval_rounds": ar["retrieval_rounds"],
+                    "corrective_actions": ar["corrective_actions"],
+                    "mcp_tools_called": ar["mcp_tools_called"],
+                    "course_records_count": len(ar["course_records"]),
+                    "llm_telemetry": ar["llm_telemetry"],
+                    "embedding_model": (
+                        llm_provider.GEMINI_EMBEDDING_MODEL
+                        if (llm_provider.is_gemini_configured() and rag.rag_index.gemini_faiss_path.exists())
+                        else rag.EMBEDDING_MODEL_NAME
+                    ),
+                },
+            }
 
     if direct_res is not None:
-        trace.append(
-            {
-                "iteration": 0,
-                "node": "knowledge_router",
-                "tool_name": f"route:{route}",
-                "tool_input": {"route": route, "progress_stage": direct_res.get("progress_stage", "")},
-                "tool_output": safety.sanitize_for_telemetry(
-                    {
-                        "evidence_status": direct_res.get("evidence_status"),
-                        "department": (direct_res.get("recommended_department") or {}).get("department_name"),
-                        "mcp_used": route == "time_sensitive_live",
-                        "draft_created": bool(direct_res.get("email_draft")),
-                        "escalation_created": bool(direct_res.get("escalation_case")),
-                    }
-                ),
-                "observation_summary": f"Routed directly via '{route}' ({direct_res.get('progress_stage', '')}).",
-                "next_action_summary": "Return verified customer-service response.",
-                "status": "ok",
-            }
-        )
+        if direct_res.get("extra_trace"):
+            trace.extend(direct_res["extra_trace"])
+        else:
+            trace.append(
+                {
+                    "iteration": 0,
+                    "node": "knowledge_router",
+                    "tool_name": f"route:{route}",
+                    "tool_input": {"route": route, "progress_stage": direct_res.get("progress_stage", "")},
+                    "tool_output": safety.sanitize_for_telemetry(
+                        {
+                            "evidence_status": direct_res.get("evidence_status"),
+                            "department": (direct_res.get("recommended_department") or {}).get("department_name"),
+                            "mcp_used": route == "time_sensitive_live",
+                            "draft_created": bool(direct_res.get("email_draft")),
+                            "escalation_created": bool(direct_res.get("escalation_case")),
+                        }
+                    ),
+                    "observation_summary": f"Routed directly via '{route}' ({direct_res.get('progress_stage', '')}).",
+                    "next_action_summary": "Return verified customer-service response.",
+                    "status": "ok",
+                }
+            )
         return {
             "conversation_id": conv_id,
             "profile": profile,
@@ -637,9 +715,12 @@ def observe_and_guard(state: AgentState) -> Dict[str, Any]:
             "memory_used": memory_used,
             "auth_decisions": auth_decisions,
             "trace": trace,
+            "pending_offers": direct_res.get("extra_offers") or [],
+            "total_tokens": int(direct_res.get("extra_tokens") or 0),
+            "iteration": int((direct_res.get("agentic_telemetry") or {}).get("retrieval_rounds", 1)),
             "blocked": False,
             "direct_handled": True,
-            "knowledge_route": route,
+            "knowledge_route": direct_res.get("route") or route,
             "progress_stage": direct_res.get("progress_stage", "Completed"),
             "final_reply": direct_res["reply"],
             "citations": direct_res.get("citations") or [],
@@ -649,11 +730,12 @@ def observe_and_guard(state: AgentState) -> Dict[str, Any]:
             "email_draft": direct_res.get("email_draft"),
             "escalation_case": direct_res.get("escalation_case"),
             "mcp_verified_urls": direct_res.get("mcp_verified_urls") or [],
+            "agentic_telemetry": direct_res.get("agentic_telemetry") or {},
             "requires_human_review": direct_res.get("evidence_status") == "human_review_required",
             "termination_reason": (
-                "human_escalation_recommended"
-                if route in ("human_escalation", "restricted_individual")
-                else ("awaiting_human_approval" if direct_res.get("email_draft") else "completed")
+                "awaiting_human_approval"
+                if (direct_res.get("extra_offers") or direct_res.get("email_draft"))
+                else ("human_escalation_recommended" if route in ("human_escalation", "restricted_individual") else "completed")
             ),
         }
 
@@ -1143,6 +1225,8 @@ def finalize(state: AgentState) -> Dict[str, Any]:
         mem_payload = dict(state["memory_used"])
         if state.get("retrieval_telemetry"):
             mem_payload["retrieval_telemetry"] = state["retrieval_telemetry"]
+        if state.get("agentic_telemetry"):
+            mem_payload["agentic_telemetry"] = state["agentic_telemetry"]
         db.record_agent_run(
             conn=conn,
             student=student,
@@ -1244,6 +1328,7 @@ def run_agent_turn(
         "email_draft": None,
         "escalation_case": None,
         "mcp_verified_urls": [],
+        "agentic_telemetry": {},
         "direct_handled": False,
         "iteration": 0,
         "retries": 0,
@@ -1294,6 +1379,7 @@ def run_agent_turn(
         "email_draft": final_state.get("email_draft"),
         "escalation_case": final_state.get("escalation_case"),
         "mcp_verified_urls": final_state.get("mcp_verified_urls") or [],
+        "agentic_telemetry": final_state.get("agentic_telemetry") or {},
         "trace": simple_trace,
         "detailed_trace": final_state["trace"],
         "tokens": final_state["total_tokens"],

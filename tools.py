@@ -1198,6 +1198,80 @@ def find_department_contact(args: FindDepartmentContactInput) -> Dict[str, Any]:
     return res
 
 
+class LookupCourseInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    course_query: str = Field(..., min_length=2, description="Course code (SEIS 633, SEIS633, seis-633) or course title (Agentic AI)")
+    context_prefix: str = Field(default="", description="Optional department prefix from conversation memory (e.g., SEIS)")
+
+
+class SearchCoursesInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    query: str = Field(..., min_length=2, description="Course search query")
+    academic_unit: Optional[str] = Field(default=None)
+    limit: int = Field(default=6, ge=1, le=12)
+
+
+class GetProgramRequirementsInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    program: str = Field(..., min_length=2)
+    topic: str = Field(default="admission and degree requirements")
+
+
+class CompareProgramRequirementsInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    program_a: str = Field(..., min_length=2)
+    program_b: str = Field(..., min_length=2)
+    topic: str = Field(default="degree requirements and prerequisites")
+
+
+def lookup_course(args: LookupCourseInput) -> Dict[str, Any]:
+    res = rag.rag_index.lookup_course(args.course_query, context_prefix=args.context_prefix)
+    with db.connect() as conn:
+        db.log_audit(conn, args.student, "agent", "structured_db_call", "allowed", "lookup_course", {"query": args.course_query[:60], "status": res["status"]})
+    return res
+
+
+def search_courses(args: SearchCoursesInput) -> Dict[str, Any]:
+    matches = rag.rag_index.search_courses(args.query, academic_unit=args.academic_unit, limit=args.limit)
+    with db.connect() as conn:
+        db.log_audit(conn, args.student, "agent", "structured_db_call", "allowed", "search_courses", {"query": args.query[:60], "hits": len(matches)})
+    return {"query": args.query, "academic_unit": args.academic_unit, "count": len(matches), "courses": matches}
+
+
+def get_course_prerequisites(args: LookupCourseInput) -> Dict[str, Any]:
+    res = rag.rag_index.lookup_course(args.course_query, context_prefix=args.context_prefix)
+    with db.connect() as conn:
+        db.log_audit(conn, args.student, "agent", "structured_db_call", "allowed", "get_course_prerequisites", {"query": args.course_query[:60], "status": res["status"]})
+    return res
+
+
+def get_course_credit_value(args: LookupCourseInput) -> Dict[str, Any]:
+    res = rag.rag_index.lookup_course(args.course_query, context_prefix=args.context_prefix)
+    with db.connect() as conn:
+        db.log_audit(conn, args.student, "agent", "structured_db_call", "allowed", "get_course_credit_value", {"query": args.course_query[:60], "status": res["status"]})
+    return res
+
+
+def get_program_requirements(args: GetProgramRequirementsInput) -> Dict[str, Any]:
+    res = rag.rag_index.search(query=f"{args.program} {args.topic}", top_k=5, mode="hybrid", academic_unit=args.program)
+    with db.connect() as conn:
+        db.log_audit(conn, args.student, "agent", "tool_call", "allowed", "get_program_requirements", {"program": args.program[:60], "hits": len(res.get("results", []))})
+    return res
+
+
+def compare_program_requirements(args: CompareProgramRequirementsInput) -> Dict[str, Any]:
+    res_a = rag.rag_index.search(query=f"{args.program_a} {args.topic}", top_k=3, mode="hybrid", academic_unit=args.program_a)
+    res_b = rag.rag_index.search(query=f"{args.program_b} {args.topic}", top_k=3, mode="hybrid", academic_unit=args.program_b)
+    return {
+        "topic": args.topic,
+        "program_a": args.program_a,
+        "program_b": args.program_b,
+        "results_a": res_a.get("results", []),
+        "results_b": res_b.get("results", []),
+        "results": (res_a.get("results", [])[:2]) + (res_b.get("results", [])[:2]),
+    }
+
+
 # Registry of agent-accessible tools (read-only + proposal only)
 AGENT_TOOL_REGISTRY = {
     "get_student_profile": (GetStudentProfileInput, get_student_profile),
@@ -1214,4 +1288,10 @@ AGENT_TOOL_REGISTRY = {
     "get_academic_calendar": (GetAcademicCalendarInput, get_academic_calendar),
     "search_campus_events": (SearchCampusEventsInput, search_campus_events),
     "find_department_contact": (FindDepartmentContactInput, find_department_contact),
+    "lookup_course": (LookupCourseInput, lookup_course),
+    "search_courses": (SearchCoursesInput, search_courses),
+    "get_course_prerequisites": (LookupCourseInput, get_course_prerequisites),
+    "get_course_credit_value": (LookupCourseInput, get_course_credit_value),
+    "get_program_requirements": (GetProgramRequirementsInput, get_program_requirements),
+    "compare_program_requirements": (CompareProgramRequirementsInput, compare_program_requirements),
 }

@@ -183,17 +183,84 @@ def _robots_allows(url: str) -> bool:
     return rp.can_fetch(USER_AGENT, url)
 
 
-def _extract_clean_html(raw_html: str) -> Tuple[str, str, bool]:
+def _extract_clean_html(raw_html: str, base_url: str = "") -> Tuple[str, str, bool, List[Dict[str, str]]]:
+    """Sanitize HTML, preserve structured <table> facts, and extract relevant official same-domain links."""
     soup = BeautifulSoup(raw_html or "", "html.parser")
     title = soup.title.get_text(" ", strip=True) if soup.title else "University of St. Thomas"
     for tag in soup(["script", "style", "noscript", "nav", "footer", "header", "iframe", "form", "svg"]):
         tag.decompose()
     main = soup.find("main") or soup.find("article") or soup.body or soup
+
+    # Extract structured tables cleanly so tuition/hours/calendar dates aren't mangled
+    table_lines: List[str] = []
+    for tbl in main.find_all("table")[:6]:
+        rows = []
+        for tr in tbl.find_all("tr")[:25]:
+            cells = [re.sub(r"\s+", " ", td.get_text(" ", strip=True)) for td in tr.find_all(["th", "td"])]
+            if any(cells):
+                rows.append(" | ".join(cells))
+        if rows:
+            table_lines.append("\n".join(rows))
+
+    # Extract official allowlisted links for deeper discovery (bounded link-following)
+    links: List[Dict[str, str]] = []
+    seen_href = set()
+    if base_url:
+        for a in main.find_all("a", href=True):
+            href = urllib.parse.urljoin(base_url, a["href"].strip())
+            if href in seen_href or href.startswith("#") or "mailto:" in href or "tel:" in href:
+                continue
+            ok_u, _ = validate_official_url(href)
+            if ok_u:
+                lbl = re.sub(r"\s+", " ", a.get_text(" ", strip=True))[:80]
+                if lbl:
+                    seen_href.add(href)
+                    links.append({"label": lbl, "url": href})
+            if len(links) >= 40:
+                break
+
     raw_text = main.get_text("\n", strip=True)
     lines = [re.sub(r"\s+", " ", ln.strip()) for ln in raw_text.splitlines() if len(ln.strip()) >= 3]
-    joined = "\n".join(lines)[:8000]
+    joined = ("\n".join(table_lines) + "\n" if table_lines else "") + "\n".join(lines)
+    joined = joined[:9000]
     clean_text, inj_flagged = rag.sanitize_retrieved_passage(joined)
-    return title[:160], clean_text, inj_flagged
+    return title[:160], clean_text, inj_flagged, links
+
+
+def discover_sitemap_urls(query: str, max_urls: int = 4) -> List[Tuple[str, str]]:
+    """Discover deep official UST URLs from cached sitemaps (beyond static homepage seeds)."""
+    q_tokens = [t for t in re.findall(r"[a-z0-9]{3,}", (query or "").lower()) if t not in ("the", "and", "for", "with", "what", "when", "does", "today", "this", "week")]
+    if not q_tokens:
+        return []
+    sitemap_sources = [
+        "https://www.stthomas.edu/sitemap.xml",
+        "https://library.stthomas.edu/sitemap.xml",
+    ]
+    discovered: List[Tuple[int, str, str]] = []
+    for sm_url in sitemap_sources:
+        res = fetch_and_cache_url(sm_url, ttl_seconds=86400)
+        if res.get("status") != "ok":
+            continue
+        urls = re.findall(r"https?://[a-z0-9.-]*stthomas\.edu/[^\s<\"']+", res.get("text", ""), re.I)
+        for u in urls[:600]:
+            u_low = u.lower()
+            if u_low.endswith((".jpg", ".png", ".css", ".js", ".xml")):
+                continue
+            sc = sum(2 for t in q_tokens if t in u_low)
+            if sc >= 2:
+                ok_u, _ = validate_official_url(u)
+                if ok_u:
+                    discovered.append((sc, u.rsplit("/", 2)[-1] or "UST Page", u))
+    discovered.sort(key=lambda x: x[0], reverse=True)
+    seen = set()
+    out: List[Tuple[str, str]] = []
+    for _, lbl, u in discovered:
+        if u not in seen:
+            seen.add(u)
+            out.append((lbl, u))
+        if len(out) >= max_urls:
+            break
+    return out
 
 
 def fetch_and_cache_url(url: str, ttl_seconds: int = 3600) -> Dict[str, Any]:
@@ -279,7 +346,7 @@ def fetch_and_cache_url(url: str, ttl_seconds: int = 3600) -> Dict[str, Any]:
             }
         raw_bytes = resp.content[:MAX_RESPONSE_BYTES]
         html = raw_bytes.decode("utf-8", errors="replace")
-        title, clean_text, inj_flagged = _extract_clean_html(html)
+        title, clean_text, inj_flagged, links = _extract_clean_html(html, base_url=current_url)
         fetched_ts = time.time()
         conn = _init_cache()
         try:
@@ -302,6 +369,7 @@ def fetch_and_cache_url(url: str, ttl_seconds: int = 3600) -> Dict[str, Any]:
             "final_url": current_url,
             "title": title,
             "text": clean_text,
+            "links": links,
             "status_code": resp.status_code,
             "fetched_at": datetime.fromtimestamp(fetched_ts, tz=timezone.utc).isoformat(),
             "injection_sanitized": inj_flagged,
@@ -353,21 +421,29 @@ def _select_seed_urls(query: str) -> List[Tuple[str, str]]:
 # ==============================================================================
 @mcp.tool()
 def search_university_website(query: str, max_results: int = 4) -> str:
-    """Search official University of St. Thomas public webpages for live information."""
-    seeds = _select_seed_urls(query)[: max(1, min(max_results, 5))]
-    q_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", (query or "").lower())}
+    """Search official UST public webpages via sitemap discovery, department seeds, and bounded link-following."""
+    q_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", (query or "").lower()) if t not in ("the", "and", "for", "with", "what", "when", "does")}
+    seeds = _select_seed_urls(query)
+    sm_urls = discover_sitemap_urls(query, max_urls=2)
+    combined_urls = list(dict.fromkeys(sm_urls + seeds))[: max(1, min(max_results, 4))]
+
     pages = []
-    for label, url in seeds:
-        res = fetch_and_cache_url(url, ttl_seconds=3600)
+    followed_links: List[Tuple[str, str]] = []
+    visited = set()
+
+    def _score_and_append(label: str, url: str, res: Dict[str, Any]):
         if res.get("status") == "ok":
             txt = res.get("text", "")
             lines = [ln for ln in txt.splitlines() if ln.strip()]
             scored_lines = sorted(
                 lines,
-                key=lambda ln: sum(1 for t in q_tokens if t in ln.lower()),
+                key=lambda ln: (
+                    sum(1 for t in q_tokens if t in ln.lower())
+                    + (2 if re.search(r"\b(?:\d{1,2}:\d{2}|\$\d|a\.?m\.?|p\.?m\.?|deadline|fall|spring|credit|tuition)\b", ln, re.I) else 0)
+                ),
                 reverse=True,
             )
-            excerpt = " | ".join(scored_lines[:5])[:700] or txt[:500]
+            excerpt = " | ".join(scored_lines[:6])[:900] or txt[:600]
             pages.append(
                 {
                     "label": label,
@@ -378,19 +454,33 @@ def search_university_website(query: str, max_results: int = 4) -> str:
                     "excerpt": excerpt,
                 }
             )
+            # Collect promising same-domain links for bounded follow-up (e.g. "Hours", "Tuition", "Calendar")
+            for lnk in (res.get("links") or []):
+                l_hay = (lnk["label"] + " " + lnk["url"]).lower()
+                if any(t in l_hay for t in q_tokens) and lnk["url"] not in visited:
+                    followed_links.append((lnk["label"], lnk["url"]))
         else:
-            pages.append(
-                {
-                    "label": label,
-                    "url": url,
-                    "status": res.get("status"),
-                    "reason": res.get("reason", "Unavailable"),
-                }
-            )
+            pages.append({"label": label, "url": url, "status": res.get("status"), "reason": res.get("reason", "Unavailable")})
+
+    for label, url in combined_urls:
+        visited.add(url)
+        res = fetch_and_cache_url(url, ttl_seconds=3600)
+        _score_and_append(label, url, res)
+
+    # Bounded link following (max 2 deeper official links matching query terms)
+    for label, url in followed_links[:2]:
+        if url in visited:
+            continue
+        visited.add(url)
+        res = fetch_and_cache_url(url, ttl_seconds=3600)
+        _score_and_append(label, url, res)
+
     return json.dumps(
         {
             "tool": "search_university_website",
             "query": query,
+            "sitemap_discovered_count": len(sm_urls),
+            "links_followed_count": min(2, len(followed_links)),
             "verified_results": [p for p in pages if "excerpt" in p],
             "unavailable_sources": [p for p in pages if "excerpt" not in p],
             "checked_at": datetime.now(timezone.utc).isoformat(),
