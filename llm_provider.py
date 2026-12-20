@@ -298,7 +298,15 @@ def embed_texts_gemini(
                     retries_used += 1
                     if attempt >= max_retries - 1:
                         raise RuntimeError(f"gemini-embedding-2 batch failed after {max_retries} attempts: {type(exc).__name__}: {exc}") from exc
-                    backoff = (1.5 ** attempt) + random.uniform(0.1, 0.5)
+                    # Respect server-provided retryDelay on 429 RESOURCE_EXHAUSTED rate limits
+                    err_s = str(exc)
+                    m_delay = None
+                    import re as _re
+                    m_delay = _re.search(r"retry\s+in\s+(\d+(?:\.\d+)?)s", err_s, _re.I)
+                    if m_delay:
+                        backoff = min(65.0, float(m_delay.group(1)) + random.uniform(1.0, 2.5))
+                    else:
+                        backoff = (2.0 ** attempt) + random.uniform(0.3, 1.0)
                     time.sleep(backoff)
 
             embs = list(getattr(resp, "embeddings", []) or [])
@@ -495,15 +503,24 @@ def generate_text(
         last_err = None
         for idx, model_name in enumerate(candidates):
             try:
+                # Cap internal thinking tokens on thinking-enabled Gemini models (e.g. gemini-helium)
+                # so visible replies never truncate mid-sentence and latency stays fast (~2-5s).
+                is_thinking = "helium" in model_name or "gemini-4" in model_name
+                effective_max_tokens = max(1600, max_tokens * 5) if is_thinking else max_tokens
+                gen_cfg_kwargs: Dict[str, Any] = {
+                    "system_instruction": system_prompt,
+                    "max_output_tokens": effective_max_tokens,
+                }
+                if is_thinking and hasattr(types, "ThinkingConfig"):
+                    gen_cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=256)
                 resp = client.models.generate_content(
                     model=model_name,
                     contents=user_prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_prompt,
-                        max_output_tokens=max_tokens,
-                    ),
+                    config=types.GenerateContentConfig(**gen_cfg_kwargs),
                 )
                 text = (getattr(resp, "text", "") or "").strip()
+                if not text:
+                    raise ValueError(f"Empty visible text from {model_name} (possible thinking token exhaustion).")
                 usage = getattr(resp, "usage_metadata", None)
                 in_tok = int(getattr(usage, "prompt_token_count", 0) or 0)
                 out_tok = int(getattr(usage, "candidates_token_count", 0) or 0)

@@ -1252,7 +1252,7 @@ class PolicyRAGIndex:
             texts=texts,
             titles=titles,
             mode="document",
-            batch_size=16,
+            batch_size=80,
             use_cache=not force,
         )
         idx = faiss.IndexFlatIP(mat.shape[1])

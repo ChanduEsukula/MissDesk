@@ -4,6 +4,28 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 BASE_DIR = Path(__file__).resolve().parent
+
+
+def _load_dotenv_if_present() -> None:
+    """Load local gitignored .env into os.environ without overriding explicit shell exports."""
+    env_path = BASE_DIR / ".env"
+    if not env_path.exists():
+        return
+    try:
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and k not in os.environ and v != "":
+                os.environ[k] = v
+    except Exception:
+        pass
+
+
+_load_dotenv_if_present()
 DEFAULT_DB_PATH = Path(os.getenv("VISIT_DB", BASE_DIR / "visits.sqlite"))
 CHECKPOINT_DB_PATH = Path(os.getenv("MISSDESK_CHECKPOINT_DB", BASE_DIR / "checkpoints.sqlite"))
 

@@ -25,3 +25,16 @@
 - **`M08` (Tuition generalization by 3B model):** Even after MCP retrieved the live Business Office tuition page, local `llama3.2:3b` still applied CAS's `$700/credit` rate to Mechanical Engineering.
 - **`M25` (Frustration + "repeating"):** Local `llama3.2:3b` apologized warmly, then latched onto `"repeating"` from the retrieved passage and discussed `"Repeated Courses"` academic policy.
 - Both limitations directly motivate running Configurations D/E/F with **Gemini Helium** once `GEMINI_API_KEY` is configured.
+
+
+## Live `gemini-helium` (Configuration D) Verified Results (`data/mandatory_25_gemini_helium_bge_results.json`)
+- **Authenticated Discovery:** `gemini-helium` confirmed available (`helium_available: true`, `probe_ok: true`, `1.66s`, 34 models discovered).
+- **3-Document `gemini-embedding-2` Smoke Test:** **Passed 3/3** (`vectors_distinct: true`, `dim: 768`, `unit_normalized: true`, top-1 cosine scores `0.8996`, `0.7595`, `0.8991`).
+- **Standout Quality Gains over Local Llama 3.2 3B:**
+  - `M01` (`3.01s`) & `M02` (`2.96s`): Crisp, complete `SEIS 633` (`3` credits, **no prerequisites**) answers with SEIS department contact.
+  - `M05` (`5.72s`): Accurately explained **both** MSME degree plans (ME bachelor's: 3 core + 7 electives vs. other STEM: 4 foundational courses) + non-degree option.
+  - `M06` (`5.42s`) & `M07` (`5.25s`, `corrective_mcp_fallback`): Eliminated Llama's `"no prerequisites for Calculus I"` hallucination; gave an honest, nuanced answer referencing conditional admission and directing to `gradengineering@stthomas.edu`.
+  - `M19` (`2.99s`): Crisp Center for Well-Being referral (`(651) 962-6750`, explicitly noting no public general email).
+- **Real Free-Tier Operational Findings:**
+  1. `gemini-embedding-2` Free Tier enforces `100` embed items/minute (`956 / 4,234` chunks are already cached in `data/rag_index/gemini_embedding_cache.sqlite` for resumable completion).
+  2. `gemini-helium` thinking tokens truncated a few complex responses (`M03`, `M08`, `M09`, `M13`) before `thinking_budget=256` was added in `llm_provider.py`, and Free Tier quota exhausted after ~20 consecutive forced-Gemini turns (`M21–M25`), triggering safe fallback with `0` crashes (`auto` mode falls back seamlessly to local `llama3.2:3b`).
