@@ -1,0 +1,152 @@
+[
+  {
+    "convo": "Non-Degree Multi-Turn",
+    "q": "Can I take a course without getting a degree?",
+    "route": "academic_rag",
+    "status": "source_backed",
+    "dept": "Graduate Admissions",
+    "cits": 1,
+    "draft": false,
+    "reply": "For example, you may take graduate software courses without pursuing a degree. Which program are you interested in?"
+  },
+  {
+    "convo": "Non-Degree Multi-Turn",
+    "q": "How many credits can I take?",
+    "route": "academic_rag",
+    "status": "insufficient_evidence",
+    "dept": "Graduate Admissions",
+    "cits": 0,
+    "draft": false,
+    "reply": "Which graduate program are you considering? Non-degree rules and credit limits vary by program."
+  },
+  {
+    "convo": "Non-Degree Multi-Turn",
+    "q": "Will all of them automatically count later?",
+    "route": "academic_rag",
+    "status": "insufficient_evidence",
+    "dept": "Graduate Admissions",
+    "cits": 0,
+    "draft": false,
+    "reply": "Which graduate program are you considering? Non-degree rules and credit limits vary by program."
+  },
+  {
+    "convo": "Non-Degree Multi-Turn",
+    "q": "What about Music Education?",
+    "route": "academic_rag",
+    "status": "source_backed",
+    "dept": "College of Arts and Sciences Graduate Programs",
+    "cits": 4,
+    "draft": false,
+    "reply": "For Music Education non-degree courses, up to 10 credits may be applied toward the M.A. degree if the coursework is applicable to one of the degree concentrations."
+  },
+  {
+    "convo": "Non-Degree Multi-Turn",
+    "q": "Does that mean I cannot enroll in more than that?",
+    "route": "academic_rag",
+    "status": "source_backed",
+    "dept": "College of Arts and Sciences Graduate Programs",
+    "cits": 1,
+    "draft": false,
+    "reply": "Up to 10 credits may be applied toward the M.A. degree, provided that the coursework is applicable to one of the degree concentrations."
+  },
+  {
+    "convo": "Engineering & Email Concierge",
+    "q": "I graduated in transportation design.",
+    "route": "academic_rag",
+    "status": "partially_supported",
+    "dept": "College of Engineering Graduate Programs",
+    "cits": 4,
+    "draft": false,
+    "reply": "However, I can tell you that parking permits are required for all St. Thomas parking lots and can be purchased at the Department of Public Safety and Parking Services."
+  },
+  {
+    "convo": "Engineering & Email Concierge",
+    "q": "Can I study mechanical engineering?",
+    "route": "academic_rag",
+    "status": "source_backed",
+    "dept": "College of Engineering Graduate Programs",
+    "cits": 4,
+    "draft": false,
+    "reply": "You can study mechanical engineering at the University of St. Thomas through various graduate programs, including the Master of Science in Mechanical Engineering (MSME) and the Manufacturing or M.S. in Mechanical Engineering degree."
+  },
+  {
+    "convo": "Engineering & Email Concierge",
+    "q": "I have not completed calculus.",
+    "route": "academic_rag",
+    "status": "insufficient_evidence",
+    "dept": "College of Engineering Graduate Programs",
+    "cits": 4,
+    "draft": false,
+    "reply": "I couldn't verify that directly in the indexed University of St. Thomas documents. I can check the live university website or help you draft an email to the appropriate department."
+  },
+  {
+    "convo": "Engineering & Email Concierge",
+    "q": "Can you contact someone about this?",
+    "route": "email_draft_request",
+    "status": "source_backed",
+    "dept": "College of Engineering Graduate Programs",
+    "cits": 0,
+    "draft": true,
+    "reply": "I've prepared an email draft to **College of Engineering Graduate Programs** (`gradengineering@stthomas.edu`) summarizing the details you shared. Nothing has been sent \u2014 you can review, edit, adjust the tone, or click **Send email** in the composer whenever you're ready."
+  },
+  {
+    "convo": "Engineering & Email Concierge",
+    "q": "Draft an email, but do not send it.",
+    "route": "email_draft_request",
+    "status": "source_backed",
+    "dept": "College of Engineering Graduate Programs",
+    "cits": 0,
+    "draft": true,
+    "reply": "I've prepared an email draft to **College of Engineering Graduate Programs** (`gradengineering@stthomas.edu`) summarizing the details you shared. Nothing has been sent \u2014 you can review, edit, adjust the tone, or click **Send email** in the composer whenever you're ready."
+  },
+  {
+    "convo": "Live Campus MCP & Follow-ups",
+    "q": "What is the library closing time today?",
+    "route": "time_sensitive_live",
+    "status": "source_backed",
+    "dept": "University Libraries (O'Shaughnessy-Frey Library)",
+    "cits": 1,
+    "draft": false,
+    "reply": "I checked the live University of St. Thomas webpage (University of St. Thomas Libraries | Library | University of St. Thomas - Minnesota) via our official website connector. Here is the latest published information: University of St. Thomas Libraries | Library | University of St. Thomas - Minnesota: Stop by O'Shaughnessy-Frey Library on Thursday, December 10th anytime between 6 pm and 8 pm for our last therapy pets of the semester! Therapy dogs are accompanied by their friendly humans and are specially trained to be gentle and comfortable around new people | Stop by O'S\u2026\n\nFor exact live hours, dates, or event RSVPs, you can check https://library.stthomas.edu directly or reach out to University Libraries (O'Shaughnessy-Frey Library)."
+  },
+  {
+    "convo": "Live Campus MCP & Follow-ups",
+    "q": "Are there any free student events this week?",
+    "route": "time_sensitive_live",
+    "status": "source_unavailable",
+    "dept": "University Libraries (O'Shaughnessy-Frey Library)",
+    "cits": 0,
+    "draft": false,
+    "reply": "I tried to verify that live on the official University of St. Thomas website, but live retrieval is currently unavailable (Live retrieval unavailable (ConnectError).). I won't guess today's hours, dates, or events \u2014 please check https://www.stthomas.edu/libraries/ directly or call University Libraries (O'Shaughnessy-Frey Library) at (651) 962-5000."
+  },
+  {
+    "convo": "Live Campus MCP & Follow-ups",
+    "q": "When does registration open?",
+    "route": "time_sensitive_live",
+    "status": "source_unavailable",
+    "dept": "University Libraries (O'Shaughnessy-Frey Library)",
+    "cits": 0,
+    "draft": false,
+    "reply": "I tried to verify that live on the official University of St. Thomas website, but live retrieval is currently unavailable (Live university webpages could not be reached right now.). I won't guess today's hours, dates, or events \u2014 please check https://www.stthomas.edu/libraries/ directly or call University Libraries (O'Shaughnessy-Frey Library) at (651) 962-5000."
+  },
+  {
+    "convo": "Live Campus MCP & Follow-ups",
+    "q": "Where did you get that information?",
+    "route": "source_followup",
+    "status": "insufficient_evidence",
+    "dept": "University Libraries (O'Shaughnessy-Frey Library)",
+    "cits": 0,
+    "draft": false,
+    "reply": "I didn't cite a specific university document in my previous reply. If you'd like me to look up an official catalog policy or check the University of St. Thomas website for a specific topic, just let me know!"
+  },
+  {
+    "convo": "Live Campus MCP & Follow-ups",
+    "q": "Can you explain it more simply?",
+    "route": "simplify_followup",
+    "status": "insufficient_evidence",
+    "dept": "University Libraries (O'Shaughnessy-Frey Library)",
+    "cits": 0,
+    "draft": false,
+    "reply": "In plain English, here are the key points:\n- I didn't cite a specific university document in my previous reply.\n- If you'd like me to look up an official catalog policy or check the University of St.\n- Thomas website for a specific topic, just let me know!"
+  }
+]

@@ -1,0 +1,177 @@
+{
+  "generated_at": "2026-12-20T19:36:47.329521+00:00",
+  "catalogues_dir": "/Users/chanduesukula/Downloads/Catalogues",
+  "catalogues_pdfs_discovered": 9,
+  "newly_ingested_count": 7,
+  "already_ingested_skipped_count": 0,
+  "exact_duplicates_skipped": [
+    {
+      "source_filename": "coe-graduate-course-catalog.pdf",
+      "sha256": "354ec821f680148a19a512a16ef74fd64f5a0281c7af856dbda1f934eaedfe2a",
+      "duplicate_of": "coe-grad-course-catalog",
+      "action": "skipped_exact_duplicate"
+    },
+    {
+      "source_filename": "coe-graduate-policy-handbook (1).pdf",
+      "sha256": "b62f88f350056bb3be02d05c0680c8b8b6563041db528d49f6b3d53f9155ebaf",
+      "duplicate_of": "coe-grad-policy-handbook-current",
+      "action": "skipped_exact_duplicate"
+    }
+  ],
+  "total_manifest_documents": 33,
+  "total_usable_documents": 31,
+  "total_pages_processed": 1053,
+  "total_tables_extracted": 24,
+  "total_courses_detected": 1435,
+  "total_ocr_pages_completed": 30,
+  "extraction_failures": [],
+  "superseded_relationships": [
+    {
+      "newer_document_id": "soed-grad-policy-handbook-2026-27",
+      "newer_year": "2026-2027",
+      "superseded_document_id": "soed-grad-policy-handbook-2025-26",
+      "superseded_year": "2025-2026"
+    }
+  ],
+  "academic_year_coverage": {
+    "2026-2027": 23,
+    "2023-2027": 1,
+    "2025-2026": 7
+  },
+  "conflicting_versions": [
+    {
+      "academic_unit": "College of Engineering",
+      "academic_years": [
+        "2025-2026",
+        "2026-2027"
+      ]
+    },
+    {
+      "academic_unit": "Graduate School of Professional Psychology",
+      "academic_years": [
+        "2025-2026",
+        "2026-2027"
+      ]
+    },
+    {
+      "academic_unit": "School of Education",
+      "academic_years": [
+        "2025-2026",
+        "2026-2027"
+      ]
+    },
+    {
+      "academic_unit": "School of Social Work",
+      "academic_years": [
+        "2025-2026",
+        "2026-2027"
+      ]
+    },
+    {
+      "academic_unit": "University-Wide",
+      "academic_years": [
+        "2023-2027",
+        "2026-2027"
+      ]
+    }
+  ],
+  "missing_metadata": [
+    {
+      "document_id": "mfcoh-grad-course-catalog-2026-27",
+      "missing_fields": [
+        "publication_date"
+      ]
+    },
+    {
+      "document_id": "ocb-grad-programs-catalog-2026-27",
+      "missing_fields": [
+        "publication_date"
+      ]
+    },
+    {
+      "document_id": "soed-grad-catalog-2026-27",
+      "missing_fields": [
+        "publication_date"
+      ]
+    }
+  ],
+  "newly_ingested_documents": [
+    {
+      "document_id": "spssod-grad-catalog-2026-27",
+      "title": "Saint Paul Seminary School of Divinity Graduate Catalog (2026\u20132027)",
+      "academic_unit": "Saint Paul Seminary School of Divinity",
+      "academic_year": "2026-2027",
+      "num_pages": 36,
+      "courses_detected": 134,
+      "tables_extracted": 5,
+      "ocr_completed_pages": 3,
+      "chars_per_page": 2649.9
+    },
+    {
+      "document_id": "cas-grad-handbook-catalog-2026-27",
+      "title": "College of Arts and Sciences Graduate Student Handbook and Course Catalog (2026\u20132027)",
+      "academic_unit": "College of Arts and Sciences",
+      "academic_year": "2026-2027",
+      "num_pages": 142,
+      "courses_detected": 290,
+      "tables_extracted": 6,
+      "ocr_completed_pages": 0,
+      "chars_per_page": 2745.0
+    },
+    {
+      "document_id": "mfcoh-grad-course-catalog-2026-27",
+      "title": "Morrison Family College of Health Graduate Programs Catalog (2026\u20132027)",
+      "academic_unit": "Morrison Family College of Health",
+      "academic_year": "2026-2027",
+      "num_pages": 45,
+      "courses_detected": 166,
+      "tables_extracted": 0,
+      "ocr_completed_pages": 1,
+      "chars_per_page": 2644.9
+    },
+    {
+      "document_id": "ocb-grad-programs-catalog-2026-27",
+      "title": "Opus College of Business Graduate Programs Catalog (2026\u20132027)",
+      "academic_unit": "Opus College of Business",
+      "academic_year": "2026-2027",
+      "num_pages": 91,
+      "courses_detected": 280,
+      "tables_extracted": 4,
+      "ocr_completed_pages": 0,
+      "chars_per_page": 3082.1
+    },
+    {
+      "document_id": "soed-grad-catalog-2026-27",
+      "title": "School of Education Graduate Catalog (2026\u20132027)",
+      "academic_unit": "School of Education",
+      "academic_year": "2026-2027",
+      "num_pages": 96,
+      "courses_detected": 423,
+      "tables_extracted": 4,
+      "ocr_completed_pages": 0,
+      "chars_per_page": 3006.6
+    },
+    {
+      "document_id": "soed-grad-policy-handbook-2026-27",
+      "title": "School of Education Graduate Policy Handbook (2026\u20132027)",
+      "academic_unit": "School of Education",
+      "academic_year": "2026-2027",
+      "num_pages": 34,
+      "courses_detected": 1,
+      "tables_extracted": 3,
+      "ocr_completed_pages": 0,
+      "chars_per_page": 2901.1
+    },
+    {
+      "document_id": "sol-grad-catalog-2026-27",
+      "title": "School of Law Graduate Catalogue (2026\u20132027)",
+      "academic_unit": "School of Law",
+      "academic_year": "2026-2027",
+      "num_pages": 46,
+      "courses_detected": 141,
+      "tables_extracted": 2,
+      "ocr_completed_pages": 0,
+      "chars_per_page": 2726.2
+    }
+  ]
+}

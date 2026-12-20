@@ -18,6 +18,10 @@ READ_AND_PROPOSE_TOOLS = frozenset(
         "compare_program_policies",
         "check_source_currency",
         "prepare_human_escalation",
+        "search_university_website",
+        "get_academic_calendar",
+        "search_campus_events",
+        "find_department_contact",
     }
 )
 
@@ -28,6 +32,7 @@ CONSEQUENTIAL_TOOLS = frozenset(
         "reschedule_appointment",
         "cancel_appointment",
         "send_chat_transcript",
+        "send_approved_email",
     }
 )
 

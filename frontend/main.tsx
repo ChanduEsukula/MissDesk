@@ -146,7 +146,7 @@ function Landing({ hash, toggle, kb, report, status }: Data) {
               Ask <span>MissDesk.</span>
             </h1>
             <p>
-              Get help with graduate admissions or book a time with an advisor.
+              University of St. Thomas AI student services — catalogs, live campus info, verified email drafting, and advising.
             </p>
             <div className="row">
               <a className="btn primary" href="#assistant">

@@ -30,3 +30,12 @@ All results come from **actual local executions** on Apple Silicon macOS (16 GB 
 3. **3x Repeated Live-Model Reliability (`reliability_runner.py`):** **31 / 32 (96.9%)** on Runs 1, 2, and 3 (`100.0%` trajectory accuracy, `0` intermittent failures, `0` provider blocked; only `P03` failed due to `check_source_currency` not populating `citations` objects — see [RELIABILITY_REPORT.md](RELIABILITY_REPORT.md) and [FAILURE_ANALYSIS.md](FAILURE_ANALYSIS.md)).
 4. **PDF Visual & Structural Verification:** Verified 50-message (6-page, 12,389-byte) PDF transcript with PyMuPDF and visual PNG inspection; fixed orphaned message-header split with `NOSPLIT`.
 5. **External Google OAuth Provider:** **Unverified** against live Google servers (personal OAuth credentials not configured in workspace; Test Mode verified 100%).
+
+---
+
+## 3. University-Wide Upgrade Results (`feat/university-intelligence-rag-mcp`)
+
+- **Automated `pytest` Suite (`pytest -v`):** **46 / 46 Passed (100%)** in `7.41s` (all 39 baseline tests + 7 new university ingestion, hierarchical RAG, MCP JSON-RPC, SSRF, contact routing, email concierge hash-binding/idempotency, and conversational routing tests).
+- **104-Scenario University Evaluation (`eval_university_100.py`):** See [RETRIEVAL_COMPARISON.md](RETRIEVAL_COMPARISON.md) for full head-to-head metrics across 31 documents (1,053 pages, 4,379 child chunks, 4,010 parent chunks).
+- **15 Mandatory Live Regression Turns:** Executed live against local `llama3.2:3b`, hierarchical RAG, and live `ust_mcp_server.py` (`data/mandatory_15_regression_results.json`); verified 0 auto-sent emails, live HTTP 200 library retrieval via MCP, honest unavailability reporting when `calendar.stthomas.edu` refused connections, and clean department routing to `gradengineering@stthomas.edu`.
+- **Playwright Browser Verification (Chrome):** Desktop (`1440×900`), Tablet (`768×1024`), and Mobile (`390×844`) — `0` console errors, `0` horizontal overflow, Email Concierge modal open + Test Mode simulated send verified end-to-end.

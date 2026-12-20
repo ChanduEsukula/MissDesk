@@ -18,13 +18,16 @@ from pydantic import BaseModel, Field
 
 import agent
 import config
+import contact_directory
 import db
+import email_concierge
 import google_client
+import mcp_client
 import pdf_export
 import rag
 import tools
 
-app = FastAPI(title="MissDesk · An Agentic Graduate Admissions Assistant")
+app = FastAPI(title="MissDesk · University of St. Thomas AI Student Services Assistant")
 
 # Preserved module-level DB path for backward compatibility with check.py
 DB: Path = config.DEFAULT_DB_PATH
@@ -672,3 +675,131 @@ def reset_context(req: StudentReq):
         conn.execute("DELETE FROM messages WHERE student = ?", (req.student,))
         conn.execute("DELETE FROM offers WHERE student = ?", (req.student,))
     return {"status": "ok"}
+
+
+# ==============================================================================
+# University-Wide Student Services, Email Concierge, Escalation & MCP Routes
+# ==============================================================================
+class EmailDraftCreateReq(StudentReq):
+    conversation_id: str = Field(min_length=4, max_length=80)
+    department_id: Optional[str] = None
+    tone: str = Field(default="standard", pattern="^(standard|shorter|more_professional|more_detailed)$")
+    custom_note: str = Field(default="", max_length=600)
+
+
+class EmailDraftUpdateReq(StudentReq):
+    subject: Optional[str] = Field(default=None, max_length=180)
+    body: Optional[str] = Field(default=None, max_length=4000)
+    to_email: Optional[str] = Field(default=None, max_length=160)
+    department_id: Optional[str] = None
+    tone: Optional[str] = Field(default=None, pattern="^(standard|shorter|more_professional|more_detailed)$")
+
+
+class EmailSendReq(StudentReq):
+    draft_id: str = Field(min_length=6, max_length=64)
+    draft_version_hash: str = Field(min_length=12, max_length=64)
+    idempotency_key: Optional[str] = Field(default=None, max_length=120)
+
+
+class EscalationCreateReq(StudentReq):
+    conversation_id: str = Field(min_length=4, max_length=80)
+    reason: str = Field(default="Student requested human assistance", max_length=400)
+    department_id: Optional[str] = None
+
+
+@app.get("/api/departments")
+def api_list_departments():
+    return {"departments": contact_directory.list_departments()}
+
+
+@app.get("/api/departments/route")
+def api_route_department(q: str, context: str = ""):
+    return contact_directory.route_department(q, context)
+
+
+@app.post("/api/email/draft")
+def api_create_email_draft(req: EmailDraftCreateReq):
+    try:
+        return email_concierge.create_email_draft(
+            student=req.student,
+            conversation_id=req.conversation_id,
+            department_id=req.department_id,
+            tone=req.tone,
+            custom_note=req.custom_note,
+        )
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.patch("/api/email/draft/{draft_id}")
+def api_update_email_draft(draft_id: str, req: EmailDraftUpdateReq):
+    try:
+        return email_concierge.update_email_draft(
+            student=req.student,
+            draft_id=draft_id,
+            subject=req.subject,
+            body=req.body,
+            to_email=req.to_email,
+            department_id=req.department_id,
+            tone=req.tone,
+        )
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.post("/api/email/send")
+def api_send_approved_email(req: EmailSendReq):
+    try:
+        return email_concierge.send_approved_email(
+            student=req.student,
+            draft_id=req.draft_id,
+            draft_version_hash=req.draft_version_hash,
+            idempotency_key=req.idempotency_key,
+        )
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@app.get("/api/inquiries")
+def api_list_inquiries(student: str):
+    return email_concierge.list_student_inquiries(student)
+
+
+@app.post("/api/escalations")
+def api_create_escalation(req: EscalationCreateReq):
+    try:
+        return email_concierge.create_escalation_case(
+            student=req.student,
+            conversation_id=req.conversation_id,
+            reason=req.reason,
+            department_id=req.department_id,
+        )
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc))
+
+
+@app.get("/api/mcp/status")
+def api_mcp_status():
+    mcp_tools = mcp_client.list_mcp_tools(timeout=8.0)
+    return {
+        "server": "missdesk-ust-university-mcp",
+        "protocol": "mcp_stdio_jsonrpc",
+        "ready": len(mcp_tools) > 0,
+        "tools": mcp_tools,
+        "allowed_domains": ["*.stthomas.edu", "*.saintpaulseminary.org"],
+        "read_only": True,
+    }
+
+
+@app.get("/api/ingestion-report")
+def api_ingestion_report():
+    p = config.BASE_DIR / "data" / "ingestion_quality_report.json"
+    if not p.exists():
+        return {"available": False}
+    return json.loads(p.read_text(encoding="utf-8"))

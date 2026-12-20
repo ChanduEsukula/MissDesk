@@ -9,8 +9,10 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 import config
+import contact_directory
 import db
 import google_client
+import mcp_client
 import rag
 import safety
 
@@ -1144,6 +1146,58 @@ def prepare_human_escalation(args: PrepareHumanEscalationInput) -> Dict[str, Any
     }
 
 
+class SearchUniversityWebsiteInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    query: str = Field(..., min_length=2, description="University of St. Thomas public website query")
+    max_results: int = Field(default=3, ge=1, le=5)
+
+
+class GetAcademicCalendarInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    term: str = Field(default="", description="Optional academic term")
+
+
+class SearchCampusEventsInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    query: str = Field(default="", description="Campus event query")
+    timeframe: str = Field(default="this week", description="Timeframe")
+
+
+class FindDepartmentContactInput(BaseModel):
+    student: str = Field(..., description="Student identifier")
+    topic_or_department: str = Field(..., min_length=2, description="Topic or department name")
+
+
+def search_university_website(args: SearchUniversityWebsiteInput) -> Dict[str, Any]:
+    res = mcp_client.call_mcp_tool("search_university_website", {"query": args.query, "max_results": args.max_results})
+    with db.connect() as conn:
+        db.log_audit(conn, args.student, "agent", "mcp_tool_call", "allowed", "search_university_website", {"query": args.query[:100]})
+    return res
+
+
+def get_academic_calendar(args: GetAcademicCalendarInput) -> Dict[str, Any]:
+    res = mcp_client.call_mcp_tool("get_academic_calendar", {"term": args.term})
+    with db.connect() as conn:
+        db.log_audit(conn, args.student, "agent", "mcp_tool_call", "allowed", "get_academic_calendar", {"term": args.term})
+    return res
+
+
+def search_campus_events(args: SearchCampusEventsInput) -> Dict[str, Any]:
+    res = mcp_client.call_mcp_tool("search_campus_events", {"query": args.query, "timeframe": args.timeframe})
+    with db.connect() as conn:
+        db.log_audit(conn, args.student, "agent", "mcp_tool_call", "allowed", "search_campus_events", {"query": args.query[:100]})
+    return res
+
+
+def find_department_contact(args: FindDepartmentContactInput) -> Dict[str, Any]:
+    res = mcp_client.call_mcp_tool("find_department_contact", {"topic_or_department": args.topic_or_department})
+    if "department" not in res:
+        res = contact_directory.route_department(args.topic_or_department)
+    with db.connect() as conn:
+        db.log_audit(conn, args.student, "agent", "mcp_tool_call", "allowed", "find_department_contact", {"topic": args.topic_or_department[:100]})
+    return res
+
+
 # Registry of agent-accessible tools (read-only + proposal only)
 AGENT_TOOL_REGISTRY = {
     "get_student_profile": (GetStudentProfileInput, get_student_profile),
@@ -1156,4 +1210,8 @@ AGENT_TOOL_REGISTRY = {
     "compare_program_policies": (CompareProgramPoliciesInput, compare_program_policies),
     "check_source_currency": (CheckSourceCurrencyInput, check_source_currency),
     "prepare_human_escalation": (PrepareHumanEscalationInput, prepare_human_escalation),
+    "search_university_website": (SearchUniversityWebsiteInput, search_university_website),
+    "get_academic_calendar": (GetAcademicCalendarInput, get_academic_calendar),
+    "search_campus_events": (SearchCampusEventsInput, search_campus_events),
+    "find_department_contact": (FindDepartmentContactInput, find_department_contact),
 }

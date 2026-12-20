@@ -12,6 +12,8 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
 import config
+import contact_directory
+import customer_service
 import db
 import rag
 import policy_scope
@@ -39,6 +41,14 @@ class AgentState(TypedDict):
     requires_human_review: bool
     suggested_next_action: Optional[str]
     retrieval_telemetry: Dict[str, Any]
+    knowledge_route: str
+    progress_stage: str
+    recommended_department: Optional[Dict[str, Any]]
+    contextual_actions: List[Dict[str, Any]]
+    email_draft: Optional[Dict[str, Any]]
+    escalation_case: Optional[Dict[str, Any]]
+    mcp_verified_urls: List[Dict[str, Any]]
+    direct_handled: bool
     iteration: int
     retries: int
     total_tokens: int
@@ -582,6 +592,77 @@ def observe_and_guard(state: AgentState) -> Dict[str, Any]:
         }
 
     auth_decisions.append({"check": "input_guardrails", "decision": "passed", "reason": "No injection or cross-student violation."})
+
+    # 3. Intelligent Knowledge Routing (Phase 6 & 7):
+    # Handle greetings, source/simplify follow-ups, email draft requests, restricted personal record requests,
+    # time-sensitive live website queries (via MCP), and explicit human escalation cleanly before LLM ReAct.
+    route = customer_service.classify_knowledge_route(message, recent_msgs)
+    direct_res: Optional[Dict[str, Any]] = None
+    if route == "greeting_or_social":
+        direct_res = customer_service.handle_greeting(message, profile.get("full_name") or student)
+    elif route == "source_followup":
+        direct_res = customer_service.handle_source_followup(recent_msgs)
+    elif route == "simplify_followup":
+        direct_res = customer_service.handle_simplify_followup(recent_msgs)
+    elif route == "email_draft_request":
+        direct_res = customer_service.handle_email_draft_request(student, conv_id, message, recent_msgs)
+    elif route == "restricted_individual":
+        direct_res = customer_service.handle_restricted_individual(message, recent_msgs)
+    elif route == "time_sensitive_live":
+        direct_res = customer_service.handle_time_sensitive_live(message, recent_msgs)
+    elif route == "human_escalation":
+        direct_res = customer_service.handle_human_escalation_request(student, conv_id, message, recent_msgs)
+
+    if direct_res is not None:
+        trace.append(
+            {
+                "iteration": 0,
+                "node": "knowledge_router",
+                "tool_name": f"route:{route}",
+                "tool_input": {"route": route, "progress_stage": direct_res.get("progress_stage", "")},
+                "tool_output": safety.sanitize_for_telemetry(
+                    {
+                        "evidence_status": direct_res.get("evidence_status"),
+                        "department": (direct_res.get("recommended_department") or {}).get("department_name"),
+                        "mcp_used": route == "time_sensitive_live",
+                        "draft_created": bool(direct_res.get("email_draft")),
+                        "escalation_created": bool(direct_res.get("escalation_case")),
+                    }
+                ),
+                "observation_summary": f"Routed directly via '{route}' ({direct_res.get('progress_stage', '')}).",
+                "next_action_summary": "Return verified customer-service response.",
+                "status": "ok",
+            }
+        )
+        return {
+            "conversation_id": conv_id,
+            "profile": profile,
+            "saved_context": saved_ctx,
+            "recent_messages": recent_msgs,
+            "active_constraints": active_constraints,
+            "memory_used": memory_used,
+            "auth_decisions": auth_decisions,
+            "trace": trace,
+            "blocked": False,
+            "direct_handled": True,
+            "knowledge_route": route,
+            "progress_stage": direct_res.get("progress_stage", "Completed"),
+            "final_reply": direct_res["reply"],
+            "citations": direct_res.get("citations") or [],
+            "evidence_status": direct_res.get("evidence_status"),
+            "recommended_department": direct_res.get("recommended_department"),
+            "contextual_actions": direct_res.get("actions") or [],
+            "email_draft": direct_res.get("email_draft"),
+            "escalation_case": direct_res.get("escalation_case"),
+            "mcp_verified_urls": direct_res.get("mcp_verified_urls") or [],
+            "requires_human_review": direct_res.get("evidence_status") == "human_review_required",
+            "termination_reason": (
+                "human_escalation_recommended"
+                if route in ("human_escalation", "restricted_individual")
+                else ("awaiting_human_approval" if direct_res.get("email_draft") else "completed")
+            ),
+        }
+
     return {
         "conversation_id": conv_id,
         "profile": profile,
@@ -592,6 +673,9 @@ def observe_and_guard(state: AgentState) -> Dict[str, Any]:
         "auth_decisions": auth_decisions,
         "trace": trace,
         "blocked": False,
+        "direct_handled": False,
+        "knowledge_route": route,
+        "progress_stage": "Checking the university catalog" if route == "academic_rag" else "Checking advisor availability",
     }
 
 
@@ -865,12 +949,23 @@ def execute_tool(state: AgentState) -> Dict[str, Any]:
                 llm_caller=mock_caller,
             )
             out_update["total_tokens"] = state["total_tokens"] + synth_tokens
-            out_update["citations"] = [c.model_dump() for c in grounded.citations]
+            cits_dump = [c.model_dump() for c in grounded.citations]
+            out_update["citations"] = cits_dump
             out_update["evidence_status"] = grounded.evidence_status
             out_update["limitations"] = grounded.limitations
             out_update["requires_human_review"] = grounded.requires_human_review
             out_update["suggested_next_action"] = grounded.suggested_next_action
             out_update["final_reply"] = grounded.answer
+            ctx_txt = " ".join(m.get("content", "") for m in state["recent_messages"][-4:] if m.get("role") == "user")
+            dept_rec = contact_directory.route_department(state["message"], ctx_txt)["department"]
+            out_update["recommended_department"] = dept_rec
+            out_update["contextual_actions"] = customer_service.build_contextual_actions(
+                dept_rec,
+                citations=cits_dump,
+                include_draft_email=True,
+                include_schedule=True,
+                include_escalate=grounded.requires_human_review or grounded.evidence_status in ("insufficient_evidence", "conflicting_sources"),
+            )
             out_update["termination_reason"] = (
                 "human_escalation_recommended" if grounded.requires_human_review else "completed"
             )
@@ -903,13 +998,34 @@ def execute_tool(state: AgentState) -> Dict[str, Any]:
         summary_lines = []
         if p205.get("normalized_body_identical"):
             summary_lines.append(p205.get("summary", ""))
+        currency_cits = []
         for m in matched[:3]:
             summary_lines.append(
                 f"• {m['title']} (AY {m['academic_year']}, status: {m['extraction_status']}, superseded: {m['superseded_status']})"
             )
+            currency_cits.append(
+                {
+                    "document_id": m["document_id"],
+                    "chunk_id": f"{m['document_id']}::currency",
+                    "title": m["title"],
+                    "academic_unit": m["academic_unit"],
+                    "section": "Document Currency & Version Metadata",
+                    "page_start": 1,
+                    "page_end": 1,
+                    "source_url": m["source_url"],
+                    "academic_year": m["academic_year"],
+                    "excerpt": (m.get("review_notes") or "")[:240],
+                    "retrieval_score": 1.0,
+                    "human_label": rag.format_human_citation_label(m["title"], m["academic_year"], 1, 1),
+                }
+            )
+        out_update["citations"] = currency_cits
         out_update["evidence_status"] = "conflicting_sources" if p205.get("normalized_body_identical") else "source_backed"
         out_update["requires_human_review"] = bool(p205.get("normalized_body_identical"))
         out_update["final_reply"] = "\n".join(summary_lines) or "No matching source metadata found."
+        dept_rec = contact_directory.route_department(state["message"])["department"]
+        out_update["recommended_department"] = dept_rec
+        out_update["contextual_actions"] = customer_service.build_contextual_actions(dept_rec, citations=currency_cits)
         out_update["termination_reason"] = "completed"
 
     if tool_name == "prepare_human_escalation" and status == "ok":
@@ -1000,6 +1116,13 @@ def finalize(state: AgentState) -> Dict[str, Any]:
             "requires_human_review": bool(state.get("requires_human_review")),
             "suggested_next_action": state.get("suggested_next_action"),
             "termination_reason": state.get("termination_reason"),
+            "knowledge_route": state.get("knowledge_route", "academic_rag"),
+            "progress_stage": state.get("progress_stage", ""),
+            "recommended_department": state.get("recommended_department"),
+            "actions": state.get("contextual_actions") or [],
+            "mcp_verified_urls": state.get("mcp_verified_urls") or [],
+            "email_draft": state.get("email_draft"),
+            "escalation_case": state.get("escalation_case"),
         }
         if asst_meta["evidence_status"] and not state["blocked"] and not state["provider_error"]:
             scope = policy_scope.resolve(state["message"], state["recent_messages"])
@@ -1030,7 +1153,7 @@ def finalize(state: AgentState) -> Dict[str, Any]:
 # Conditional Edges & Graph Compilation
 # ==============================================================================
 def _route_after_guard(state: AgentState) -> str:
-    return "finalize" if state.get("blocked") else "reason_and_decide"
+    return "finalize" if (state.get("blocked") or state.get("direct_handled")) else "reason_and_decide"
 
 
 def _route_after_decide(state: AgentState) -> str:
@@ -1103,6 +1226,14 @@ def run_agent_turn(
         "requires_human_review": False,
         "suggested_next_action": None,
         "retrieval_telemetry": {},
+        "knowledge_route": "academic_rag",
+        "progress_stage": "",
+        "recommended_department": None,
+        "contextual_actions": [],
+        "email_draft": None,
+        "escalation_case": None,
+        "mcp_verified_urls": [],
+        "direct_handled": False,
         "iteration": 0,
         "retries": 0,
         "total_tokens": 0,
@@ -1145,6 +1276,13 @@ def run_agent_turn(
         "requires_human_review": bool(final_state.get("requires_human_review")),
         "suggested_next_action": final_state.get("suggested_next_action"),
         "retrieval_telemetry": final_state.get("retrieval_telemetry") or {},
+        "knowledge_route": final_state.get("knowledge_route", "academic_rag"),
+        "progress_stage": final_state.get("progress_stage", ""),
+        "recommended_department": final_state.get("recommended_department"),
+        "actions": final_state.get("contextual_actions") or [],
+        "email_draft": final_state.get("email_draft"),
+        "escalation_case": final_state.get("escalation_case"),
+        "mcp_verified_urls": final_state.get("mcp_verified_urls") or [],
         "trace": simple_trace,
         "detailed_trace": final_state["trace"],
         "tokens": final_state["total_tokens"],

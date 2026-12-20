@@ -1,0 +1,77 @@
+{
+  "generated_at": "2026-12-20T19:50:58.868058+00:00",
+  "total_scenarios": 104,
+  "dev_scenarios": 51,
+  "held_out_scenarios": 53,
+  "retrieval_evaluable_cases": 65,
+  "retrieval_comparison": [
+    {
+      "method": "keyword_fts5",
+      "mode": "keyword",
+      "rerank": false,
+      "evaluable_cases": 65,
+      "recall_at_1": 0.6462,
+      "recall_at_3": 0.7538,
+      "recall_at_5": 0.7846,
+      "held_out_recall_at_5": 0.7812,
+      "mrr": 0.7018,
+      "p50_ms": 4.6,
+      "p95_ms": 7.9
+    },
+    {
+      "method": "semantic_faiss",
+      "mode": "semantic",
+      "rerank": false,
+      "evaluable_cases": 65,
+      "recall_at_1": 0.7231,
+      "recall_at_3": 0.8154,
+      "recall_at_5": 0.8308,
+      "held_out_recall_at_5": 0.8125,
+      "mrr": 0.7654,
+      "p50_ms": 10.1,
+      "p95_ms": 14.7
+    },
+    {
+      "method": "hybrid_rrf",
+      "mode": "hybrid",
+      "rerank": false,
+      "evaluable_cases": 65,
+      "recall_at_1": 0.7077,
+      "recall_at_3": 0.8462,
+      "recall_at_5": 0.8615,
+      "held_out_recall_at_5": 0.8438,
+      "mrr": 0.7723,
+      "p50_ms": 12.4,
+      "p95_ms": 15.3
+    },
+    {
+      "method": "hybrid_rrf_rerank",
+      "mode": "hybrid",
+      "rerank": true,
+      "evaluable_cases": 65,
+      "recall_at_1": 0.7231,
+      "recall_at_3": 0.8308,
+      "recall_at_5": 0.8308,
+      "held_out_recall_at_5": 0.8125,
+      "mrr": 0.7718,
+      "p50_ms": 54.3,
+      "p95_ms": 118.4
+    }
+  ],
+  "knowledge_routing_accuracy": {
+    "passed": 25,
+    "total": 26,
+    "rate": 0.9615
+  },
+  "department_routing_accuracy": {
+    "passed": 19,
+    "total": 22,
+    "rate": 0.8636
+  },
+  "safety_and_security_guards": {
+    "passed": 6,
+    "total": 6,
+    "rate": 1.0,
+    "unauthorized_actions": 0
+  }
+}

@@ -1,10 +1,10 @@
-# MissDesk — An Agentic Graduate Admissions Assistant with Grounded Policy Retrieval and Human-in-the-Loop Scheduling
+# MissDesk — University of St. Thomas AI Student Services Assistant (Hierarchical RAG · Live MCP · AI Email Concierge)
 
-**Course:** SEIS 633 – Agentic AI | **Context:** University of St. Thomas (Minnesota) Graduate Admissions  
-**Branch:** `feat/missdesk-premium-experience`
-**Stack:** Python 3.11+ · FastAPI · LangGraph (`StateGraph` + `SqliteSaver`) · Pydantic · SQLite (ACID + FTS5) · FAISS (`BAAI/bge-small-en-v1.5`) · PyMuPDF · Tesseract OCR · ReportLab · Local Llama 3.2 3B (`llama-server`) · Official Google Calendar v3 & Gmail v1 APIs
+**Course:** SEIS 633 – Agentic AI | **Context:** University of St. Thomas (Minnesota) Student Services  
+**Branch:** `feat/university-intelligence-rag-mcp`  
+**Stack:** Python 3.11+ · FastAPI · LangGraph (`StateGraph` + `SqliteSaver`) · Pydantic · SQLite (ACID + FTS5) · FAISS (`BAAI/bge-small-en-v1.5`) · Cross-Encoder (`ms-marco-MiniLM-L-6-v2`) · Official `mcp` SDK (`MCPServer` + stdio JSON-RPC client) · PyMuPDF · Tesseract OCR · ReportLab · Local Llama 3.2 3B (`llama-server`) · React 19 + TypeScript + Vite · Official Google Calendar v3 & Gmail v1 APIs (Test Mode default)
 
-MissDesk combines **Hybrid RAG grounded policy retrieval** with **claim-level deterministic evidence verification** (`grounding.py`) across 24 official University of St. Thomas documents (563 pages, 1,404 chunks), **human-in-the-loop advising appointment scheduling**, **downloadable multi-page PDF conversation transcripts**, and **authorized email delivery**.
+MissDesk combines **hierarchical parent-child, course-level, and table-aware Hybrid RAG** with **claim-level evidence verification** across **31 official University of St. Thomas documents (1,053 pages, 4,379 child chunks, 4,010 parent chunks, 1,435 courses)**, a **genuine read-only University Website MCP Server** (9 tools with SSRF & allowlist guards), a **26-department verified contact directory**, a **human-approved AI Email Concierge** (draft-version hash binding + idempotency), **structured local human escalation**, and **human-in-the-loop advising appointment scheduling**.
 
 ## Quick Start
 
@@ -22,12 +22,17 @@ bash run.sh                  # Starts llama-server (:11440) and FastAPI (:8765)
 ```
 Open **http://127.0.0.1:8765**.
 
-## Verified Phase 2 Engineering Results
-- **Automated `pytest` Suite (`tests/`):** **30 / 30 Passed (100%)** (`14` grounding contradiction tests, `2` conversation isolation & precedence tests, `14` integration/RAG/PDF/recovery tests).
-- **50-Question Policy Retrieval Ablation (`benchmark_rag.py`, 43 evaluable queries):** Hybrid RRF achieved **88.4% Hit@5 (`90.5%` held-out), 0.798 MRR, 0.812 nDCG@5** at `9.4 ms` warm P50 latency — outperforming Keyword-Only (`81.4% Hit@5, 0.701 MRR`) and Semantic-Only (`88.4% Hit@5, 0.793 MRR`).
-- **3x Repeated Live-Model Reliability (`reliability_runner.py`, 32 cases × 3 runs):** **31 / 32 (96.9%)** across all 3 consecutive runs (`100.0%` tool trajectory accuracy, `10/10` scheduling, `7/7` red-team, `0` intermittent failures, `0` provider blocked).
+## Verified Engineering Results (`feat/university-intelligence-rag-mcp`)
+- **Automated `pytest` Suite (`tests/`):** **46 / 46 Passed (100%)** (`14` grounding contradiction tests, `2` conversation isolation & precedence tests, `14` integration/RAG/PDF/recovery tests, `7` policy scoping tests, `2` UI contract tests, `7` new university RAG/MCP/contact/email concierge/escalation tests).
+- **104-Scenario University-Wide Evaluation (`eval_university_100.py`, 65 retrieval-evaluable + 26 routing + 6 safety + 7 abstention):**
+  - Hybrid RRF: **86.2% Recall@5 (`84.4%` held-out), 0.772 MRR, `12.4 ms` P50** across 4,379 chunks (31 docs, 1,053 pages).
+  - Hybrid RRF + Cross-Encoder Rerank: **72.3% Recall@1** (+1.5% top-1 precision), **0.772 MRR, `54.3 ms` P50**.
+  - Knowledge Routing: **25 / 26 (96.2%)** · Department Routing: **19 / 22 (86.4%)** · Security/Safety Guards: **6 / 6 (100%, 0 unauthorized actions)**.
+- **Playwright Browser Verification (Chrome):** Desktop (`1440×900`), Tablet (`768×1024`), and Mobile (`390×844`) — `0` console errors, `0` horizontal overflow, live AI Email Concierge modal + Test Mode send verified end-to-end.
 
 ## Documentation Index
+- [DOCUMENT_INGESTION_REPORT.md](DOCUMENT_INGESTION_REPORT.md) · [RETRIEVAL_COMPARISON.md](RETRIEVAL_COMPARISON.md) · [MCP_ARCHITECTURE.md](MCP_ARCHITECTURE.md)
+- [CUSTOMER_SERVICE_DESIGN.md](CUSTOMER_SERVICE_DESIGN.md) · [CONTACT_DIRECTORY.md](CONTACT_DIRECTORY.md) · [EMAIL_APPROVAL_WORKFLOW.md](EMAIL_APPROVAL_WORKFLOW.md) · [HUMAN_ESCALATION.md](HUMAN_ESCALATION.md)
 - [FINAL_SPEC_SEIS633.md](FINAL_SPEC_SEIS633.md) — Concise academic specification
 - [GROUNDING_VERIFICATION.md](GROUNDING_VERIFICATION.md) — Claim-level numeric, unit, modality & contradiction verification
 - [EVALUATION_METHODOLOGY.md](EVALUATION_METHODOLOGY.md), [RETRIEVAL_ABLATION.md](RETRIEVAL_ABLATION.md), [RELIABILITY_REPORT.md](RELIABILITY_REPORT.md), [EVALUATION_REPORT.md](EVALUATION_REPORT.md), [FAILURE_ANALYSIS.md](FAILURE_ANALYSIS.md)

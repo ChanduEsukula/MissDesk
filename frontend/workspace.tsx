@@ -72,8 +72,8 @@ const slug = (i: number) =>
   ][i];
 const questions = [
   "Can I take a graduate course without joining a degree program?",
-  "Will my credits count toward a future master’s degree?",
-  "What are the admission requirements for graduate software programs?",
+  "I graduated in transportation design. Can I study mechanical engineering?",
+  "What is the library closing time today?",
   "Can I schedule an advising appointment next week?",
 ];
 export default function Workspace(props: Data) {
@@ -106,7 +106,12 @@ function Session({
     [mini, collapse] = useState(false),
     [mobile, menu] = useState(false),
     [offers, offer] = useState<Data[]>([]),
-    [move, reschedule] = useState<Data | null>(null);
+    [move, reschedule] = useState<Data | null>(null),
+    [departments, setDepartments] = useState<Data[]>([]),
+    [inquiries, setInquiries] = useState<Data>({ email_drafts: [], escalation_cases: [] }),
+    [composer, setComposer] = useState<Data | null>(null),
+    [sendingEmail, setSendingEmail] = useState(false),
+    [handoff, setHandoff] = useState<Data | null>(null);
   const input = useRef<HTMLTextAreaElement>(null),
     end = useRef<HTMLDivElement>(null),
     content = useRef<HTMLElement>(null);
@@ -140,6 +145,7 @@ function Session({
         patch(k === "telemetry" ? { telemetry: result } : result);
       }),
     );
+    api("/api/inquiries" + params).then(setInquiries).catch(() => {});
   }
   async function load(cid?: string) {
     if (!cid)
@@ -163,6 +169,7 @@ function Session({
     }
   }
   useEffect(() => {
+    api("/api/departments").then((d) => setDepartments(d.departments || [])).catch(() => {});
     task("Opening workspace", async () => {
       await load();
       await refresh();
@@ -230,18 +237,98 @@ function Session({
   function send() {
     const message = draft.trim();
     if (!message || busy || !id) return;
-    task("Waiting for MissDesk", async () => {
+    task("Checking the university catalog", async () => {
       write("");
       patch({ messages: [...messages, { role: "user", content: message }] });
       try {
         const d = await api("/chat", { student, message, conversation_id: id });
         offer((d.offers || []).map((o: Data) => ({ ...o, cid: id })));
+        if (d.email_draft) setComposer(d.email_draft);
+        if (d.escalation_case) setHandoff(d.escalation_case);
         await load(d.conversation_id);
       } catch (e) {
         patch({ messages });
         write(message);
         throw e;
       }
+      await refresh();
+    });
+  }
+  async function openEmailComposer(department_id?: string, existing?: Data) {
+    if (existing) {
+      setComposer(existing);
+      return;
+    }
+    if (!id) return;
+    task("Preparing your email", async () => {
+      const d = await api("/api/email/draft", {
+        student,
+        conversation_id: id,
+        department_id: department_id || null,
+      });
+      setComposer(d);
+      await refresh();
+    });
+  }
+  async function updateComposerField(patchBody: Data) {
+    if (!composer?.draft_id) return;
+    try {
+      const d = await fetch("/api/email/draft/" + composer.draft_id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ student, ...patchBody }),
+      });
+      const json = await d.json();
+      if (!d.ok) throw new Error(json.detail || "Could not update draft");
+      setComposer((prev: Data | null) => ({ ...(prev || {}), ...json }));
+      await refresh();
+    } catch (e) {
+      fail((e as Error).message);
+    }
+  }
+  async function sendComposerEmail() {
+    if (!composer?.draft_id || sendingEmail) return;
+    setSendingEmail(true);
+    fail("");
+    try {
+      // Persist any pending local edits before sending so draft_version_hash matches visible content
+      const saved = await fetch("/api/email/draft/" + composer.draft_id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          student,
+          subject: composer.subject,
+          body: composer.body,
+          department_id: composer.department?.department_id || composer.department_id,
+        }),
+      });
+      const savedJson = await saved.json();
+      if (!saved.ok) throw new Error(savedJson.detail || "Could not validate draft");
+      const res = await api("/api/email/send", {
+        student,
+        draft_id: savedJson.draft_id,
+        draft_version_hash: savedJson.draft_version_hash,
+        idempotency_key: "ui-" + savedJson.draft_id + "-" + savedJson.draft_version_hash,
+      });
+      setComposer((prev: Data | null) => ({ ...(prev || {}), ...savedJson, ...res }));
+      tell(res.message || "Email processed.");
+      await refresh();
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      setSendingEmail(false);
+    }
+  }
+  async function openHandoffSummary(department_id?: string, reason?: string) {
+    if (!id) return;
+    task("Preparing handoff summary", async () => {
+      const c = await api("/api/escalations", {
+        student,
+        conversation_id: id,
+        department_id: department_id || null,
+        reason: reason || "Student requested human assistance",
+      });
+      setHandoff(c);
       await refresh();
     });
   }
@@ -479,8 +566,8 @@ function Session({
                           {
                             [
                               "Non-degree courses",
-                              "Transfer credits",
-                              "Admission requirements",
+                              "Engineering prerequisites",
+                              "Library hours & events",
                               "Book advising",
                             ][i]
                           }
@@ -544,14 +631,18 @@ function Session({
                               {meta.evidence_status.replaceAll("_", " ")}
                             </small>
                           )}
+                          {(meta.knowledge_route === "time_sensitive_live" ||
+                            meta.mcp_verified_urls?.length > 0) && (
+                            <small className="tag">Live website MCP</small>
+                          )}
                         </div>
                         {(meta.requires_human_review ||
                           (meta.evidence_status &&
                             meta.evidence_status !== "source_backed")) && (
                           <p className="warn">
                             {meta.evidence_status === "human_review_required"
-                              ? "Confirm your individual case with Graduate Admissions."
-                              : "Some claims may be incomplete. Check with Graduate Admissions."}
+                              ? "Individual review recommended with the appropriate University of St. Thomas office."
+                              : "Some details may require confirmation with the official department."}
                           </p>
                         )}
                         <p>{m.content}</p>
@@ -567,12 +658,28 @@ function Session({
                               })
                             }
                           >
-                            [{j + 1}] {c.document_id} · p. {c.page_start}
-                            <span>
-                              {c.title} · {c.excerpt}
-                            </span>
+                            [{j + 1}]{" "}
+                            {c.human_label ||
+                              `${c.title} · Page ${c.page_start}`}
+                            <span>{c.excerpt}</span>
                           </button>
                         ))}
+                        {meta.recommended_department && (
+                          <div className="note">
+                            <GraduationCap />
+                            <span>
+                              <strong>
+                                {meta.recommended_department.department_name}
+                              </strong>
+                              {meta.recommended_department.official_email
+                                ? ` · ${meta.recommended_department.official_email}`
+                                : ""}
+                              {meta.recommended_department.official_phone
+                                ? ` · ${meta.recommended_department.official_phone}`
+                                : ""}
+                            </span>
+                          </div>
+                        )}
                         {meta.limitations?.length > 0 && (
                           <details>
                             <summary>Evidence notes</summary>
@@ -585,6 +692,33 @@ function Session({
                           <button
                             className="plain"
                             onClick={() =>
+                              openEmailComposer(
+                                meta.recommended_department?.department_id,
+                                meta.email_draft || undefined,
+                              )
+                            }
+                          >
+                            <Mail /> Draft email
+                          </button>
+                          <button
+                            className="plain"
+                            onClick={() => ask(questions[3])}
+                          >
+                            <CalendarDays /> Schedule appointment
+                          </button>
+                          <button
+                            className="plain"
+                            onClick={() =>
+                              openHandoffSummary(
+                                meta.recommended_department?.department_id,
+                              )
+                            }
+                          >
+                            Prepare handoff summary
+                          </button>
+                          <button
+                            className="plain"
+                            onClick={() =>
                               navigator.clipboard
                                 .writeText(m.content)
                                 .then(() => tell("Copied"))
@@ -592,12 +726,6 @@ function Session({
                             }
                           >
                             <Copy /> Copy
-                          </button>
-                          <button
-                            className="plain"
-                            onClick={() => ask(questions[3])}
-                          >
-                            Request human assistance
                           </button>
                         </div>
                       </article>
@@ -607,7 +735,47 @@ function Session({
                   <div ref={end} />
                 </>
               ))}
-            {page === 1 && history(conversations)}
+            {page === 1 && (
+              <>
+                {history(conversations)}
+                {(inquiries.email_drafts?.length > 0 ||
+                  inquiries.escalation_cases?.length > 0) && (
+                  <section className="panel" style={{ marginTop: "1rem" }}>
+                    <label>Student Inquiry History</label>
+                    {inquiries.email_drafts?.map((d: Data) => (
+                      <div key={d.draft_id} className="row" style={{ justifyContent: "space-between", padding: "0.4rem 0" }}>
+                        <span>
+                          <strong>{d.department_name}</strong> · {d.subject}
+                          <br />
+                          <small>
+                            To: {d.to_email || "Official contact webpage"} · Status:{" "}
+                            {d.status.replaceAll("_", " ")}
+                          </small>
+                        </span>
+                        <button
+                          className="plain"
+                          onClick={() => openEmailComposer(d.department_id, d)}
+                        >
+                          Open draft
+                        </button>
+                      </div>
+                    ))}
+                    {inquiries.escalation_cases?.map((c: Data) => (
+                      <div key={c.case_id} className="row" style={{ justifyContent: "space-between", padding: "0.4rem 0" }}>
+                        <span>
+                          <strong>Handoff · {c.department_name}</strong> · {c.student_question}
+                          <br />
+                          <small>Local summary (no external ticket created)</small>
+                        </span>
+                        <button className="plain" onClick={() => setHandoff(c)}>
+                          View summary
+                        </button>
+                      </div>
+                    ))}
+                  </section>
+                )}
+              </>
+            )}
             {page === 2 && (
               <>
                 <p>
@@ -1001,6 +1169,171 @@ function Session({
               </div>
             </>
           )}
+        </Dialog>
+      )}
+      {composer && (
+        <Dialog
+          title="AI Email Concierge"
+          close={() => setComposer(null)}
+        >
+          <div style={{ display: "grid", gap: "0.65rem" }}>
+            <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+              <label>
+                {composer.mode === "live" ? "Live Gmail Mode" : "Test Mode (Simulated)"} ·{" "}
+                {(composer.status || "ready_for_review").replaceAll("_", " ")}
+              </label>
+              {composer.verified_source_url && (
+                <Official url={composer.verified_source_url} />
+              )}
+            </div>
+            <small>From: {composer.from_identity}</small>
+            <label>
+              Department
+              <select
+                value={composer.department?.department_id || composer.department_id || "grad_admissions"}
+                disabled={sendingEmail || composer.status === "sent" || composer.status === "simulated_test_mode"}
+                onChange={(e) => updateComposerField({ department_id: e.target.value })}
+                style={{ width: "100%", marginTop: "0.25rem", padding: "0.45rem", borderRadius: "8px" }}
+              >
+                {departments.map((dept: Data) => (
+                  <option key={dept.department_id} value={dept.department_id}>
+                    {dept.department_name} {dept.official_email ? `(${dept.official_email})` : "(Phone / Web only)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <small>
+              To:{" "}
+              <strong>
+                {composer.to_email || "No public inbox — copy draft into official contact webpage"}
+              </strong>
+            </small>
+            <label>
+              Subject
+              <input
+                value={composer.subject || ""}
+                disabled={sendingEmail || composer.status === "sent" || composer.status === "simulated_test_mode"}
+                onChange={(e) => setComposer({ ...composer, subject: e.target.value })}
+                style={{ width: "100%", marginTop: "0.25rem" }}
+              />
+            </label>
+            <label>
+              Message (review &amp; edit before sending)
+              <textarea
+                rows={8}
+                value={composer.body || ""}
+                disabled={sendingEmail || composer.status === "sent" || composer.status === "simulated_test_mode"}
+                onChange={(e) => setComposer({ ...composer, body: e.target.value })}
+                style={{ width: "100%", marginTop: "0.25rem", padding: "0.55rem", borderRadius: "8px", fontFamily: "inherit" }}
+              />
+            </label>
+            <div className="row" style={{ flexWrap: "wrap", gap: "0.4rem" }}>
+              {(["shorter", "more_professional", "more_detailed", "standard"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className="plain"
+                  disabled={sendingEmail || composer.status === "sent" || composer.status === "simulated_test_mode"}
+                  onClick={() => updateComposerField({ tone: t })}
+                >
+                  {t === "standard" ? "Regenerate" : t.replaceAll("_", " ")}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="plain"
+                onClick={() =>
+                  navigator.clipboard
+                    .writeText(`To: ${composer.to_email}\nSubject: ${composer.subject}\n\n${composer.body}`)
+                    .then(() => tell("Draft copied"))
+                    .catch(() => fail("Clipboard unavailable"))
+                }
+              >
+                <Copy /> Copy
+              </button>
+            </div>
+            {composer.message && (
+              <p className="note">{composer.message}</p>
+            )}
+            <div className="row" style={{ justifyContent: "flex-end", gap: "0.5rem" }}>
+              <button type="button" onClick={() => setComposer(null)}>
+                {composer.status === "sent" || composer.status === "simulated_test_mode" ? "Close" : "Cancel"}
+              </button>
+              {composer.to_email &&
+                composer.status !== "sent" &&
+                composer.status !== "simulated_test_mode" && (
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={sendingEmail}
+                    onClick={sendComposerEmail}
+                  >
+                    <Mail /> {sendingEmail ? "Sending..." : "Send email"}
+                  </button>
+                )}
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {handoff && (
+        <Dialog
+          title="Human Handoff Summary"
+          close={() => setHandoff(null)}
+        >
+          <div style={{ display: "grid", gap: "0.6rem" }}>
+            <label>
+              Recommended office · {handoff.department?.department_name || handoff.department_name}
+            </label>
+            <p className="note">
+              {handoff.note || "Saved locally for your review. No university ticket was created and nothing has been transmitted."}
+            </p>
+            <p>
+              <strong>Question:</strong> {handoff.student_question}
+            </p>
+            <p>
+              <strong>Context:</strong> {handoff.conversation_context}
+            </p>
+            {handoff.department && (
+              <p>
+                <strong>Contact:</strong>{" "}
+                {handoff.department.official_email || "Official contact webpage"} ·{" "}
+                {handoff.department.official_phone} · {handoff.department.office_location}
+              </p>
+            )}
+            <div className="row" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+              {handoff.department?.official_email && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    const deptId = handoff.department.department_id;
+                    setHandoff(null);
+                    openEmailComposer(deptId);
+                  }}
+                >
+                  <Mail /> Draft email to department
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const text = `Department: ${handoff.department?.department_name || handoff.department_name}\nQuestion: ${handoff.student_question}\nContext: ${handoff.conversation_context}`;
+                  navigator.clipboard
+                    .writeText(text)
+                    .then(() => tell("Handoff summary copied"))
+                    .catch(() => fail("Clipboard unavailable"));
+                }}
+              >
+                <Copy /> Copy summary
+              </button>
+              {handoff.department?.official_webpage && (
+                <Official url={handoff.department.official_webpage} />
+              )}
+              <button type="button" onClick={() => setHandoff(null)}>
+                Continue chatting
+              </button>
+            </div>
+          </div>
         </Dialog>
       )}
     </div>

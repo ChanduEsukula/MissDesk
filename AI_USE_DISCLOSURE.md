@@ -19,6 +19,8 @@ AI coding assistants were used during architecture refinement, implementation, t
 - No real student records, university production systems, or OAuth credentials are stored in this repository.
 - Official university handbooks are downloaded locally into gitignored `data/policies/` and are not committed to Git.
 
-## Premium experience branch
+## University Intelligence, Hierarchical RAG & MCP Upgrade (`feat/university-intelligence-rag-mcp`)
+
+Antigravity (Google DeepMind) assisted with incremental PDF catalog ingestion (`ingest_catalogs.py`), hierarchical parent-child/course/table chunking and cross-encoder reranking (`rag.py`), the read-only University Website MCP server and client (`ust_mcp_server.py`, `mcp_client.py`), the 26-department verified contact directory (`contact_directory.py`), the conversational routing layer (`customer_service.py`), the hash-bound AI Email Concierge and local human escalation workflow (`email_concierge.py`), React UI extensions (`frontend/workspace.tsx`), the 104-scenario evaluation benchmark (`eval_university_100.py`), and Playwright verification. All tests, benchmarks, and live local Llama 3.2 3B conversations were executed locally with synthetic student profiles in Test Mode; no real emails were sent and no external university accounts were modified.
 
 OpenAI Codex assisted with repository review, design research, original SVG and shader authoring, React and TypeScript implementation, API integration, evaluation isolation, documentation and local browser and backend testing. The landing conversation is illustrative. The assistant captures use a local Llama model and disposable demo profiles. Google integrations were simulated. The published academic benchmark files and scoring rules were retained. The UI review identified a partially supported response with inconsistent non-degree enrollment guidance. Independent human review of policy conclusions and implementation remains necessary.
