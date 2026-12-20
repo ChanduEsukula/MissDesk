@@ -983,6 +983,7 @@ def finalize(state: AgentState) -> Dict[str, Any]:
             "suggested_next_action": state.get("suggested_next_action"),
             "termination_reason": state.get("termination_reason"),
         }
+        asst_meta["retrieval_mode"] = (state.get("retrieval_telemetry") or {}).get("mode")
         db.append_message(conn, student, "assistant", state["final_reply"], conversation_id=conv_id, metadata=asst_meta)
         mem_payload = dict(state["memory_used"])
         if state.get("retrieval_telemetry"):

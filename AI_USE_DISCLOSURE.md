@@ -18,3 +18,7 @@ AI coding assistants were used during architecture refinement, implementation, t
 - Only synthetic student profiles (`Chandu`, `Maya`, `Alex`) and demo emails (`*.demo@example.com`) are used.
 - No real student records, university production systems, or OAuth credentials are stored in this repository.
 - Official university handbooks are downloaded locally into gitignored `data/policies/` and are not committed to Git.
+
+## Premium experience branch
+
+OpenAI Codex assisted with repository review, design research, original SVG and shader authoring, React and TypeScript implementation, API integration, evaluation isolation, documentation and local browser and backend testing. The landing conversation is illustrative. The assistant captures use a local Llama model and disposable demo profiles. Google integrations were simulated. The published academic benchmark files and scoring rules were retained. The UI review identified a partially supported response with inconsistent non-degree enrollment guidance. Independent human review of policy conclusions and implementation remains necessary.

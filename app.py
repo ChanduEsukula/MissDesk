@@ -1,5 +1,12 @@
 """MissDesk FastAPI backend — bounded LangGraph ReAct agent + human-in-the-loop execution."""
 import json
+import sqlite3
+import os
+import secrets
+import threading
+import subprocess
+import sys
+from fastapi.staticfiles import StaticFiles
 import time
 import urllib.request
 from pathlib import Path
@@ -21,6 +28,14 @@ app = FastAPI(title="MissDesk · An Agentic Graduate Admissions Assistant")
 
 # Preserved module-level DB path for backward compatibility with check.py
 DB: Path = config.DEFAULT_DB_PATH
+UI = config.BASE_DIR / "frontend" / "dist"
+app.mount("/assets", StaticFiles(directory=UI / "assets", check_dir=False), name="assets")
+eval_lock = threading.Lock()
+
+
+@app.get("/mark.svg")
+def mark():
+    return FileResponse(UI / "mark.svg")
 
 
 @app.middleware("http")
@@ -68,7 +83,7 @@ class RetryEmailReq(StudentReq):
 # ==============================================================================
 @app.get("/")
 def home():
-    return FileResponse(Path(__file__).with_name("index.html"))
+    return FileResponse(UI / "index.html")
 
 
 @app.get("/visits")
@@ -238,6 +253,7 @@ def system_status():
     g_status = google_client.google_client.get_connection_status()
     kb = rag.rag_index.get_index_stats()
     return {
+        "browser_fixture": os.getenv("MISSDESK_BROWSER_FIXTURE") == "1" and config.INTEGRATION_MODE == "test" and DB.name == "browser-fixture.sqlite",
         "llm_healthy": _check_llm_health(),
         "llm_model": config.LLM_MODEL,
         "timezone": config.CENTRAL_TZ_NAME,
@@ -257,7 +273,24 @@ def system_status():
 
 @app.get("/api/knowledge-base")
 def get_knowledge_base():
-    return rag.rag_index.get_index_stats()
+    stats = rag.rag_index.get_index_stats()
+    if rag.CHUNKS_DB_PATH.exists():
+        with sqlite3.connect(f"file:{rag.CHUNKS_DB_PATH}?mode=ro", uri=True) as conn:
+            for doc in stats["documents"]:
+                count, section, preview = conn.execute(
+                    "SELECT count(*), section, substr(text,1,650) FROM chunks WHERE document_id=?",
+                    (doc["document_id"],),
+                ).fetchone()
+                doc.update(passages=count, section=section, preview=preview)
+    return stats
+
+
+@app.get("/api/reports")
+def reports():
+    data = config.BASE_DIR / "data"
+    return {key: json.loads((data / filename).read_text()) for key, filename in (
+        ("model", "reliability_results.json"), ("search", "retrieval_ablation_results.json")
+    )}
 
 
 @app.post("/api/conversations/new")
@@ -562,18 +595,31 @@ def list_emails(student: str, include_processed: bool = True):
 
 
 @app.get("/api/telemetry")
-def get_telemetry(student: Optional[str] = None, limit: int = 12):
+def get_telemetry(student: str, limit: int = 12):
+    if not student.strip():
+        raise HTTPException(400, "Select a demo student.")
     with db.connect() as conn:
-        runs = db.get_recent_agent_runs(conn, student=student, limit=limit)
-        audit_rows = conn.execute(
-            "SELECT * FROM audit_logs ORDER BY id DESC LIMIT 25"
+        runs = db.get_recent_agent_runs(conn, student=student, limit=max(1, min(limit, 50)))
+        for run in runs:
+            for field in ("message", "reply", "memory_used", "auth_decisions"):
+                run.pop(field, None)
+            for step in run["trace"]:
+                for key in ("tool_input", "tool_output"):
+                    value = step.get(key)
+                    step[key] = list(value.keys()) if isinstance(value, dict) else []
+                for key in list(step):
+                    if key not in {"iteration", "node", "tool_name", "status", "tool_input", "tool_output"}:
+                        del step[key]
+        audits = conn.execute(
+            "SELECT timestamp,actor,event_type,tool_name,decision FROM audit_logs "
+            "WHERE student=? ORDER BY id DESC LIMIT 100", (student,)
         ).fetchall()
-        audits = []
-        for r in audit_rows:
-            d = dict(r)
-            d["details"] = json.loads(d.pop("details_json") or "{}")
-            audits.append(d)
-    return {"runs": runs, "audit_logs": audits}
+        pending = conn.execute(
+            "SELECT action_type,slot,expiry,created_at FROM offers "
+            "WHERE student=? AND status='pending' AND expiry>?", (student, time.time())
+        ).fetchall()
+    return {"runs": runs, "audit_logs": list(map(dict, audits)), "pending": list(map(dict, pending)),
+            "agent_tools": list(tools.AGENT_TOOL_REGISTRY)}
 
 
 @app.get("/api/evaluations")
@@ -584,7 +630,30 @@ def get_evaluations():
 
 
 @app.post("/api/evaluations/run")
-def trigger_evaluations(suite: str = "all"):
+def trigger_evaluations(request: Request, suite: str = "all"):
+    key = os.getenv("MISSDESK_EVAL_KEY")
+    if not key or not secrets.compare_digest(key.encode(), request.headers.get("x-eval-key", "").encode()):
+        raise HTTPException(403, "Operator key required.")
+    if not eval_lock.acquire(blocking=False):
+        raise HTTPException(409, "Evaluation already running.")
+    try:
+        # The evaluation harness temporarily replaces module-level databases.
+        # Run it outside the serving interpreter and force provider test mode.
+        result = subprocess.run(
+            [sys.executable, "-c",
+             "import app,sys,json; print(json.dumps(app._evaluate(sys.argv[1])))",
+             suite if suite in ("golden", "redteam") else "all"],
+            cwd=config.BASE_DIR, capture_output=True, text=True,
+            env={**os.environ, "VISIT_DB": str(DB), "MISSDESK_MODE": "test"},
+        )
+        if result.returncode:
+            raise HTTPException(500, "Evaluation failed. Check the local model and index.")
+        return json.loads(result.stdout.splitlines()[-1])
+    finally:
+        eval_lock.release()
+
+
+def _evaluate(suite: str):
     import eval_runner
 
     if suite == "golden":
