@@ -12,6 +12,7 @@ websites with strict security & governance controls:
 - SQLite TTL caching with source verification timestamps
 - Never fabricates results when live retrieval is unavailable
 """
+import concurrent.futures
 import hashlib
 import ipaddress
 import json
@@ -159,6 +160,17 @@ def _init_cache() -> sqlite3.Connection:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ust_sitemap_urls (
+            url TEXT PRIMARY KEY,
+            subdomain TEXT NOT NULL,
+            path_tokens TEXT NOT NULL,
+            fetched_at REAL NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_sitemap_sub ON ust_sitemap_urls(subdomain)")
     return conn
 
 
@@ -259,42 +271,209 @@ def _extract_clean_html(raw_html: str, base_url: str = "") -> Tuple[str, str, bo
     return title[:160], clean_text, inj_flagged, links
 
 
-def discover_sitemap_urls(query: str, max_urls: int = 4) -> List[Tuple[str, str]]:
-    """Discover deep official UST URLs from cached sitemaps (beyond static homepage seeds)."""
-    q_tokens = [t for t in re.findall(r"[a-z0-9]{3,}", (query or "").lower()) if t not in ("the", "and", "for", "with", "what", "when", "does", "today", "this", "week")]
-    if not q_tokens:
+UST_SITEMAP_SUBDOMAINS: Tuple[str, ...] = (
+    "www.stthomas.edu",
+    "engineering.stthomas.edu",
+    "software.stthomas.edu",
+    "business.stthomas.edu",
+    "law.stthomas.edu",
+    "cas.stthomas.edu",
+    "education.stthomas.edu",
+    "health.stthomas.edu",
+    "library.stthomas.edu",
+)
+
+HIGH_VALUE_PATH_SEGMENTS = {
+    "apply", "application", "deadlines", "deadline", "admissions", "tuition", "aid",
+    "financial-aid", "scholarships", "housing", "rates", "calendar", "calendars",
+    "registrar", "parking", "permit", "permits", "hours", "library", "libraries",
+    "oiss", "international", "cpt", "opt", "employment", "jobs", "events", "faq",
+    "graduation", "residency", "off-campus",
+}
+
+SITEMAP_TTL_SECONDS = 86400
+
+
+def ensure_sitemap_index(force_refresh: bool = False) -> int:
+    """Discover and cache URLs from sitemap.xml across all 9 official UST subdomains in SQLite."""
+    now = time.time()
+    conn = _init_cache()
+    try:
+        row = conn.execute("SELECT COUNT(*), MIN(fetched_at) FROM ust_sitemap_urls").fetchone()
+        existing_cnt = int(row[0] or 0)
+        oldest_ts = float(row[1] or 0.0)
+        if not force_refresh and existing_cnt >= 500 and (now - oldest_ts) < SITEMAP_TTL_SECONDS:
+            return existing_cnt
+    finally:
+        conn.close()
+
+    def _fetch_one_sitemap(sub: str) -> List[Tuple[str, str, str, float]]:
+        rows_out: List[Tuple[str, str, str, float]] = []
+        for path in ("/sitemap.xml", "/sitemap_index.xml"):
+            sm_url = f"https://{sub}{path}"
+            try:
+                with httpx.Client(timeout=6.0, headers={"User-Agent": USER_AGENT}, follow_redirects=True) as client:
+                    resp = client.get(sm_url)
+                if resp.status_code != 200 or "<loc>" not in resp.text[:3000]:
+                    continue
+                locs = re.findall(r"<loc>\s*(https?://[^<\s]+)\s*</loc>", resp.text, re.I)
+                ts = time.time()
+                for u in locs:
+                    u_low = u.lower()
+                    if u_low.endswith((".jpg", ".jpeg", ".png", ".gif", ".css", ".js", ".xml", ".svg")):
+                        continue
+                    parsed = urllib.parse.urlparse(u)
+                    host = (parsed.hostname or "").lower()
+                    if not (host == "stthomas.edu" or host.endswith(".stthomas.edu")):
+                        continue
+                    if any(b in host for b in BLOCKED_AUTH_HOST_KEYWORDS):
+                        continue
+                    toks = " ".join(re.findall(r"[a-z0-9]+", parsed.path.lower()))
+                    rows_out.append((u, host, toks, ts))
+                break
+            except Exception:
+                continue
+        return rows_out
+
+    all_rows: List[Tuple[str, str, str, float]] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        for batch in pool.map(_fetch_one_sitemap, UST_SITEMAP_SUBDOMAINS):
+            all_rows.extend(batch)
+
+    if all_rows:
+        conn = _init_cache()
+        try:
+            with conn:
+                conn.executemany(
+                    "INSERT OR REPLACE INTO ust_sitemap_urls (url, subdomain, path_tokens, fetched_at) VALUES (?, ?, ?, ?)",
+                    all_rows,
+                )
+        finally:
+            conn.close()
+    return len(all_rows)
+
+
+def discover_sitemap_urls(
+    query: str,
+    max_urls: int = 5,
+    preferred_subdomains: Optional[List[str]] = None,
+    exclude_urls: Optional[set] = None,
+) -> List[Tuple[str, str]]:
+    """Rank all cached UST subdomain sitemap URLs against the query and preferred subdomain(s)."""
+    stop = {
+        "the", "and", "for", "with", "what", "when", "does", "today", "this", "week",
+        "how", "much", "are", "can", "you", "get", "have", "about", "from", "st", "thomas",
+        "university", "minnesota", "ust", "mean", "please", "pls",
+    }
+    q_low = (query or "").lower()
+    raw_tokens = [t for t in re.findall(r"[a-z0-9]{2,}", q_low) if t not in stop]
+    if not raw_tokens:
         return []
-    sitemap_sources = [
-        "https://www.stthomas.edu/sitemap.xml",
-        "https://library.stthomas.edu/sitemap.xml",
-    ]
-    discovered: List[Tuple[int, str, str]] = []
-    for sm_url in sitemap_sources:
-        res = fetch_and_cache_url(sm_url, ttl_seconds=86400)
-        if res.get("status") != "ok":
+    # Expand common academic/campus synonyms into path tokens for stronger recall
+    q_tokens = list(dict.fromkeys(raw_tokens))
+    synonym_map = {
+        "deadlines": ["apply", "deadline", "admissions"],
+        "deadline": ["apply", "deadlines", "admissions"],
+        "applications": ["apply", "admissions", "application"],
+        "application": ["apply", "admissions"],
+        "parking": ["parking", "transportation", "permit"],
+        "permit": ["parking", "permit", "permits"],
+        "cpt": ["cpt", "employment", "oiss", "international"],
+        "opt": ["opt", "employment", "oiss", "international"],
+        "hours": ["hours", "library", "libraries"],
+        "calendar": ["calendar", "calendars", "registrar", "academic"],
+        "spring": ["calendar", "calendars", "registrar"],
+        "semester": ["calendar", "calendars", "registrar"],
+        "tuition": ["tuition", "aid", "fees"],
+        "scholarships": ["tuition", "aid", "scholarships"],
+        "housing": ["housing", "residence", "reslife"],
+    }
+    expanded_tokens = set(q_tokens)
+    for t in q_tokens:
+        for syn in synonym_map.get(t, []):
+            expanded_tokens.add(syn)
+
+    ensure_sitemap_index()
+    pref_subs = {s.lower().strip() for s in (preferred_subdomains or []) if s}
+    excl = exclude_urls or set()
+
+    conn = _init_cache()
+    try:
+        rows = conn.execute("SELECT url, subdomain, path_tokens FROM ust_sitemap_urls").fetchall()
+    finally:
+        conn.close()
+
+    scored: List[Tuple[float, str, str]] = []
+    for u, sub, path_toks in rows:
+        if u in excl:
             continue
-        urls = re.findall(r"https?://[a-z0-9.-]*stthomas\.edu/[^\s<\"']+", res.get("text", ""), re.I)
-        for u in urls[:600]:
-            u_low = u.lower()
-            if u_low.endswith((".jpg", ".png", ".css", ".js", ".xml")):
-                continue
-            if any(bad in u_low for bad in OFF_TOPIC_URL_FRAGMENTS) and not any(bad.strip("/") in (query or "").lower() for bad in OFF_TOPIC_URL_FRAGMENTS):
-                continue
-            sc = sum(2 for t in q_tokens if t in u_low)
-            if sc >= 2:
-                ok_u, _ = validate_official_url(u)
-                if ok_u:
-                    discovered.append((sc, u.rsplit("/", 2)[-1] or "UST Page", u))
-    discovered.sort(key=lambda x: x[0], reverse=True)
-    seen = set()
+        u_low = u.lower()
+        if any(bad in u_low for bad in OFF_TOPIC_URL_FRAGMENTS) and not any(bad.strip("/") in q_low for bad in OFF_TOPIC_URL_FRAGMENTS):
+            continue
+        segs = set(path_toks.split())
+        direct_hits = sum(3.0 for t in q_tokens if t in segs)
+        substr_hits = sum(1.2 for t in q_tokens if t not in segs and len(t) >= 4 and t in u_low)
+        syn_hits = sum(1.5 for t in expanded_tokens if t not in q_tokens and t in segs)
+        if direct_hits + substr_hits + syn_hits < 3.0:
+            continue
+        hv_bonus = sum(1.5 for t in expanded_tokens if t in segs and t in HIGH_VALUE_PATH_SEGMENTS)
+        sub_bonus = 5.0 if (pref_subs and sub in pref_subs) else 0.0
+        # Slight penalty for overly deep/archive blog/news URLs
+        news_penalty = -3.0 if any(x in u_low for x in ("/news/", "/blog/", "/people/", "/directory/", "/faculty/")) else 0.0
+        # Graduate boost when query mentions graduate/ms/master
+        grad_bonus = 2.0 if ("graduate" in segs and re.search(r"\b(?:graduate|grad|master|m\.?s\.?|ms\s+in|seis|msme)\b", q_low)) else 0.0
+        total = direct_hits + substr_hits + syn_hits + hv_bonus + sub_bonus + grad_bonus + news_penalty
+        if total >= 4.0:
+            lbl = u.rstrip("/").rsplit("/", 1)[-1].replace("-", " ").title() or sub
+            scored.append((total, lbl, u))
+
+    scored.sort(key=lambda x: x[0], reverse=True)
     out: List[Tuple[str, str]] = []
-    for _, lbl, u in discovered:
-        if u not in seen:
+    seen = set()
+    for _, lbl, u in scored:
+        if u in seen:
+            continue
+        ok_u, _ = validate_official_url(u)
+        if ok_u:
             seen.add(u)
             out.append((lbl, u))
         if len(out) >= max_urls:
             break
     return out
+
+
+def discover_dynamic_site_urls(query: str, preferred_subdomain: str = "", max_urls: int = 3) -> List[Tuple[str, str]]:
+    """Live site:stthomas.edu URL discovery fallback (every URL validated through strict allowlist + SSRF guard)."""
+    site_scope = preferred_subdomain if preferred_subdomain.endswith("stthomas.edu") else "stthomas.edu"
+    q_clean = re.sub(r"[^\w\s-]", " ", query or "").strip()[:100]
+    if not q_clean:
+        return []
+    try:
+        with httpx.Client(
+            timeout=4.0,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; MissDesk-Academic-Assistant/2.0)"},
+            follow_redirects=True,
+        ) as client:
+            resp = client.post("https://html.duckduckgo.com/html/", data={"q": f"site:{site_scope} {q_clean}"})
+        if resp.status_code != 200:
+            return []
+        raw_hits = re.findall(r'uddg=(https?%3A%2F%2F[^&"\'\s]+)', resp.text)
+        out: List[Tuple[str, str]] = []
+        seen = set()
+        for enc in raw_hits:
+            u = urllib.parse.unquote(enc)
+            if u in seen or any(bad in u.lower() for bad in OFF_TOPIC_URL_FRAGMENTS):
+                continue
+            ok_u, _ = validate_official_url(u)
+            if ok_u:
+                seen.add(u)
+                lbl = u.rstrip("/").rsplit("/", 1)[-1].replace("-", " ").title() or "UST Page"
+                out.append((lbl, u))
+            if len(out) >= max_urls:
+                break
+        return out
+    except Exception:
+        return []
 
 
 def fetch_and_cache_url(url: str, ttl_seconds: int = 3600) -> Dict[str, Any]:
@@ -490,33 +669,74 @@ def _select_seed_urls(query: str) -> List[Tuple[str, str]]:
 # Official MCP Tools (9 read-only tools)
 # ==============================================================================
 @mcp.tool()
-def search_university_website(query: str, max_results: int = 4) -> str:
-    """Search official UST public webpages via department seeds first, then filtered sitemap discovery and bounded link-following."""
-    q_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", (query or "").lower()) if t not in ("the", "and", "for", "with", "what", "when", "does", "how", "much", "per")}
-    seeds = _select_seed_urls(query)
-    # Prioritize verified office/program seeds FIRST; only supplement with filtered sitemap URLs if slots remain
-    sm_urls = discover_sitemap_urls(query, max_urls=2) if len(seeds) < max_results else []
-    combined_urls = list(dict.fromkeys(seeds + sm_urls))[: max(1, min(max_results, 4))]
+def search_university_website(
+    query: str,
+    max_results: int = 4,
+    preferred_subdomains: str = "",
+    exclude_urls: str = "",
+) -> str:
+    """General-purpose *.stthomas.edu discovery: 9-subdomain cached sitemap index + targeted seeds + dynamic site search + 2-hop link following."""
+    q_tokens = {
+        t
+        for t in re.findall(r"[a-z0-9]{2,}", (query or "").lower())
+        if t not in ("the", "and", "for", "with", "what", "when", "does", "how", "much", "per", "are", "can", "you", "get")
+    }
+    pref_list = [s.strip().lower() for s in (preferred_subdomains or "").split(",") if s.strip()]
+    excl_set = {u.strip() for u in (exclude_urls or "").split(",") if u.strip()}
+
+    sm_urls = discover_sitemap_urls(query, max_urls=max(3, max_results), preferred_subdomains=pref_list, exclude_urls=excl_set)
+    seeds = [(lbl, u) for lbl, u in _select_seed_urls(query) if u not in excl_set]
+
+    # Interleave high-scoring multi-subdomain sitemap hits with verified office seeds so BOTH
+    # known rate sheets (e.g. 2026-2027-rates.pdf, tuition-aid) AND arbitrary deep pages (apply/deadlines/parking/cpt-opt) are discovered!
+    combined_raw: List[Tuple[str, str]] = []
+    # Keep PDFs and exact tuition/housing/employment seeds at top when explicitly relevant, then sitemap hits
+    prioritized_seeds = [
+        (lbl, u)
+        for lbl, u in seeds
+        if u.endswith(".pdf") or any(k in u.lower() for k in ("tuition-aid", "26-27-tuition-fees", "/jobs/", "student-employment"))
+    ]
+    for item in prioritized_seeds + sm_urls + seeds:
+        if item[1] not in excl_set and all(x[1] != item[1] for x in combined_raw):
+            combined_raw.append(item)
+
+    dyn_urls: List[Tuple[str, str]] = []
+    if len(combined_raw) < 2:
+        dyn_urls = discover_dynamic_site_urls(query, preferred_subdomain=pref_list[0] if pref_list else "", max_urls=2)
+        for item in dyn_urls:
+            if item[1] not in excl_set and all(x[1] != item[1] for x in combined_raw):
+                combined_raw.append(item)
+
+    combined_urls = combined_raw[: max(1, min(max_results, 4))]
 
     pages = []
-    followed_links: List[Tuple[str, str]] = []
-    visited = set()
+    followed_candidates: List[Tuple[int, str, str]] = []
+    visited = set(excl_set)
+
+    fact_pat = re.compile(
+        r"(?:\$\s*\d[\d,]*(?:\.\d{2})?|\b\d+\s*(?:courses?|credits?)\b|per\s+(?:credit|semester|year)|assistantship|scholarship|international|domestic|priority|final\s+deadline|deadline|application|info(?:rmation)?\s+session|\b\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)|\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+\d{1,2}\b|\b(?:fall|spring|summer|j-?term)\s+20\d{2}\b|\b(?:cpt|opt|f-?1|permit|hours|open|close)\b)",
+        re.I,
+    )
+    priority_link_re = re.compile(
+        r"\b(?:how\s+to\s+apply|apply|deadline|deadlines|tuition|rate|rates|fee|fees|aid|scholarship|faq|event|events|info\s+session|calendar|housing|employment|parking|permit|hours|cpt|opt|international)\b",
+        re.I,
+    )
 
     def _score_and_append(label: str, url: str, res: Dict[str, Any]):
         if res.get("status") == "ok":
             txt = res.get("text", "")
             lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
-            # Preserve structured fact lines (dollar amounts, per-credit/semester rates, credit counts, dates/times, assistantships)
-            # together with their immediately preceding label line so isolated table cells like "$1,390.00" never lose context!
-            fact_pat = re.compile(
-                r"(?:\$\s*\d[\d,]*(?:\.\d{2})?|\b\d+\s*(?:courses?|credits?)\b|per\s+(?:credit|semester|year)|assistantship|scholarship|international|info(?:rmation)?\s+session|\b\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b)",
-                re.I,
-            )
+            # Preserve structured fact lines (dates, deadlines, dollar amounts, hours, CPT/OPT, permits)
+            # together with their immediately preceding heading/label line!
             fact_lines: List[str] = []
             seen_ln = set()
             for idx, ln in enumerate(lines):
                 if fact_pat.search(ln):
-                    ctx_ln = f"{lines[idx - 1]}: {ln}" if (idx > 0 and len(ln) < 35 and len(lines[idx - 1]) < 90) else ln
+                    ctx_ln = (
+                        f"{lines[idx - 1]}: {ln}"
+                        if (idx > 0 and len(ln) < 55 and len(lines[idx - 1]) < 95)
+                        else ln
+                    )
                     if ctx_ln not in seen_ln:
                         seen_ln.add(ctx_ln)
                         fact_lines.append(ctx_ln)
@@ -526,15 +746,16 @@ def search_university_website(query: str, max_results: int = 4) -> str:
                 key=lambda ln: (
                     sum(1 for t in q_tokens if t in ln.lower())
                     + (3 if "$" in ln else 0)
+                    + (3 if re.search(r"\b(?:january|february|march|april|may|june|july|august|september|october|november|december|deadline|priority|final)\b", ln, re.I) else 0)
                     + (2 if fact_pat.search(ln) else 0)
                 ),
                 reverse=True,
             )
             merged: List[str] = []
-            for ln in fact_lines[:10] + scored_lines[:8]:
+            for ln in fact_lines[:12] + scored_lines[:8]:
                 if ln not in merged:
                     merged.append(ln)
-            excerpt = " | ".join(merged)[:1600] or txt[:900]
+            excerpt = " | ".join(merged)[:1800] or txt[:900]
             pages.append(
                 {
                     "label": label,
@@ -545,14 +766,15 @@ def search_university_website(query: str, max_results: int = 4) -> str:
                     "excerpt": excerpt,
                 }
             )
-            # Collect promising same-domain links for bounded follow-up (rate sheets, FAQs, tuition, events)
-            priority_link_re = re.compile(r"\b(?:tuition|rate|rates|fee|fees|aid|scholarship|faq|event|events|info\s+session|calendar|housing|employment)\b", re.I)
+            # Score promising same-domain links for 2-hop bounded link-following
             for lnk in (res.get("links") or []):
-                l_hay = (lnk["label"] + " " + lnk["url"]).lower()
-                if any(bad in lnk["url"].lower() for bad in OFF_TOPIC_URL_FRAGMENTS):
+                l_url = lnk["url"]
+                l_hay = (lnk["label"] + " " + l_url).lower()
+                if l_url in visited or any(bad in l_url.lower() for bad in OFF_TOPIC_URL_FRAGMENTS):
                     continue
-                if (priority_link_re.search(l_hay) or any(t in l_hay for t in q_tokens)) and lnk["url"] not in visited:
-                    followed_links.append((lnk["label"], lnk["url"]))
+                l_score = sum(2 for t in q_tokens if t in l_hay) + (3 if priority_link_re.search(l_hay) else 0)
+                if l_score >= 4:
+                    followed_candidates.append((l_score, lnk["label"], l_url))
         else:
             pages.append({"label": label, "url": url, "status": res.get("status"), "reason": res.get("reason", "Unavailable")})
 
@@ -561,20 +783,26 @@ def search_university_website(query: str, max_results: int = 4) -> str:
         res = fetch_and_cache_url(url, ttl_seconds=3600)
         _score_and_append(label, url, res)
 
-    # Bounded link following (max 2 deeper official links matching query terms)
-    for label, url in followed_links[:2]:
+    # 2-hop bounded link following (top 2-3 highest-scoring unvisited official UST subpages)
+    followed_candidates.sort(key=lambda x: x[0], reverse=True)
+    followed_count = 0
+    for _, label, url in followed_candidates:
+        if followed_count >= 2:
+            break
         if url in visited:
             continue
         visited.add(url)
         res = fetch_and_cache_url(url, ttl_seconds=3600)
         _score_and_append(label, url, res)
+        followed_count += 1
 
     return json.dumps(
         {
             "tool": "search_university_website",
             "query": query,
             "sitemap_discovered_count": len(sm_urls),
-            "links_followed_count": min(2, len(followed_links)),
+            "dynamic_discovered_count": len(dyn_urls),
+            "links_followed_count": followed_count,
             "verified_results": [p for p in pages if "excerpt" in p],
             "unavailable_sources": [p for p in pages if "excerpt" not in p],
             "checked_at": datetime.now(timezone.utc).isoformat(),
@@ -666,9 +894,24 @@ def search_course_catalog(query: str, college: str = "") -> str:
 
 @mcp.tool()
 def get_academic_calendar(term: str = "") -> str:
-    """Fetch official University of St. Thomas academic calendar and registration dates."""
+    """Fetch official University of St. Thomas academic calendar and registration dates via live sitemap discovery."""
     cal = fetch_and_cache_url("https://www.stthomas.edu/registrar/calendars/", ttl_seconds=3600)
+    if cal.get("status") != "ok":
+        # Dynamically discover live academic calendar URL from cached UST sitemap!
+        sm_hits = discover_sitemap_urls(f"academic calendar {term} registrar spring fall", max_urls=3, preferred_subdomains=["www.stthomas.edu"])
+        for _, u in sm_hits:
+            cand = fetch_and_cache_url(u, ttl_seconds=3600)
+            if cand.get("status") == "ok" and cand.get("text"):
+                cal = cand
+                break
     reg = fetch_and_cache_url("https://www.stthomas.edu/registrar/", ttl_seconds=3600)
+    if reg.get("status") != "ok":
+        sm_reg = discover_sitemap_urls("registrar registration dates", max_urls=2, preferred_subdomains=["www.stthomas.edu"])
+        for _, u in sm_reg:
+            cand = fetch_and_cache_url(u, ttl_seconds=3600)
+            if cand.get("status") == "ok" and cand.get("text"):
+                reg = cand
+                break
     return json.dumps(
         {
             "tool": "get_academic_calendar",

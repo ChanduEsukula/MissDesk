@@ -190,3 +190,55 @@ def test_llm_planner_housing_and_course_lookup_typos():
         assert "3" in r3.json()["reply"]
     finally:
         tmp.cleanup()
+
+
+def test_dynamic_mcp_discovery_deadlines_and_unseen_ust_topics():
+    """Verify general-purpose 9-subdomain sitemap discovery + Corrective MCP Round 2 on international deadlines + 4 unseen UST topics."""
+    import llm_provider
+    if not llm_provider.is_gemini_configured():
+        return
+
+    # 1. Verify 9-subdomain sitemap index caches 1,000+ official UST URLs
+    cnt = ust_mcp_server.ensure_sitemap_index()
+    assert cnt >= 1000, f"Expected >=1000 cached UST sitemap URLs, got {cnt}"
+
+    tmp, client = _fresh_client()
+    try:
+        # 2. Reported failure flow: "tuituion cost" -> "for ms in ai?" -> "deadlines for international" -> "no i mean for applications"
+        c_ai = client.post("/api/conversations/new", json={"student": "Chandu"}).json()["conversation_id"]
+        for msg in ("tuituion cost", "for ms in ai?", "deadlines for international"):
+            r = client.post("/chat", json={"student": "Chandu", "message": msg, "conversation_id": c_ai})
+            assert r.status_code == 200
+        r_dl = client.post("/chat", json={"student": "Chandu", "message": "no i mean for applications", "conversation_id": c_ai})
+        assert r_dl.status_code == 200
+        d_dl = r_dl.json()
+        tools_dl = _tools_from_resp(d_dl)
+        assert any("search_university_website" in t for t in tools_dl), f"Expected live MCP on deadlines, got {tools_dl}"
+        cit_urls = " ".join(c.get("source_url", "") for c in (d_dl.get("citations") or [])).lower()
+        assert "stthomas.edu" in cit_urls
+        assert "nursing" not in cit_urls and "nursing" not in d_dl["reply"].lower()
+        assert any(
+            k in d_dl["reply"].lower()
+            for k in ("july", "november", "march", "august", "december", "may", "april", "deadline", "apply")
+        )
+
+        # 3. Four unseen UST website questions NOT in static seeds
+        unseen_prompts = [
+            ("when does spring semester start? academic calendar", ("spring", "calendar", "january", "registrar", "stthomas.edu")),
+            ("how do i get a campus parking permit and how much is it?", ("parking", "permit", "$", "stthomas.edu")),
+            ("what are the library hours?", ("library", "hours", "stthomas.edu")),
+            ("what is the process for CPT or OPT for F-1 international students?", ("cpt", "opt", "oiss", "international", "f-1", "stthomas.edu")),
+        ]
+        for idx, (prompt, expected_any) in enumerate(unseen_prompts):
+            c_u = client.post("/api/conversations/new", json={"student": f"Student{idx}"}).json()["conversation_id"]
+            r_u = client.post("/chat", json={"student": f"Student{idx}", "message": prompt, "conversation_id": c_u})
+            assert r_u.status_code == 200
+            d_u = r_u.json()
+            cits = d_u.get("citations") or []
+            mcp_urls = d_u.get("mcp_verified_urls") or []
+            assert any("stthomas.edu" in (c.get("source_url") or "") for c in cits) or any(
+                "stthomas.edu" in (u.get("url") or "") for u in mcp_urls
+            ), f"Expected live stthomas.edu citation for '{prompt}', got cits={cits}, mcp={mcp_urls}"
+            assert any(k in d_u["reply"].lower() for k in expected_any), f"Unexpected reply for '{prompt}': {d_u['reply'][:200]}"
+    finally:
+        tmp.cleanup()

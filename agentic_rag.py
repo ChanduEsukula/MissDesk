@@ -572,10 +572,17 @@ def _apply_llm_plan_to_memory_and_turn_plan(
     elif intent == "career_outlook_bls":
         required_tools = ["fetch_bls_outlook"]
     elif intent == "admissions_prereqs":
+        if re.search(r"\b(?:deadline|deadlines|apply|when\s+to\s+apply)\b", sq_low):
+            requested_facts.append("application_deadlines")
         if "search_policy_documents" not in required_tools:
             required_tools.append("search_policy_documents")
-        if dept_id == "engineering_grad" and "search_university_website" not in required_tools:
-            required_tools.append("search_university_website")
+        if (dept_id in ("engineering_grad", "seis", "grad_admissions") or "application_deadlines" in requested_facts) and "search_university_website" not in required_tools:
+            required_tools.insert(0, "search_university_website")
+    elif re.search(r"\b(?:deadline|deadlines|parking|permit|library\s+hours|academic\s+calendar|spring\s+semester|cpt|opt)\b", sq_low):
+        if "search_university_website" not in required_tools:
+            required_tools.insert(0, "search_university_website")
+        if re.search(r"\b(?:deadline|deadlines)\b", sq_low) and "application_deadlines" not in requested_facts:
+            requested_facts.append("application_deadlines")
     elif not required_tools and dept_id != "health_services":
         required_tools.append("search_policy_documents")
 
@@ -887,8 +894,8 @@ def _filter_passages_by_relevance(passages: List[Dict[str, Any]], plan: TurnPlan
     for p in passages:
         unit = (p.get("academic_unit") or "").lower()
         title = (p.get("title") or "").lower()
-        # If student is in Engineering or SEIS, reject unrelated schools (Law, Business, Nursing, Social Work, MPH, Psychology, CAS)
-        if plan.department_id in ("engineering_grad", "seis"):
+        # Reject unrelated schools when asking about Engineering/SEIS, OISS/CPT/OPT, Parking, Library, or Application Deadlines
+        if plan.department_id in ("engineering_grad", "seis", "oiss", "transportation", "library", "registrar") or "application_deadlines" in plan.requested_facts:
             if any(bad in unit or bad in title for bad in ("law", "business", "nursing", "social work", "public health", "psychology", "arts and sciences", "music education", "divinity")):
                 continue
         filtered.append(p)
@@ -977,6 +984,15 @@ def evaluate_evidence_sufficiency(
                 verified.append("bls_salary_and_growth")
             else:
                 missing.append("bls_salary_and_growth")
+        elif fact == "application_deadlines":
+            if re.search(
+                r"\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+\d{1,2}\b",
+                combined_mcp,
+                re.I,
+            ):
+                verified.append("application_deadlines (live official page)")
+            else:
+                missing.append("application_deadlines")
         elif fact == "department_contact":
             verified.append("verified_department_contact")
         elif fact in ("admission_or_standing", "non_degree_policy", "general_information", "clarify_prior_distinction"):
@@ -1000,7 +1016,8 @@ def evaluate_evidence_sufficiency(
         elif plan.primary_intent in ("campus_service_live", "program_events_live", "career_comparison"):
             # NEVER fall back to unrelated graduate policy PDFs when live MCP didn't have it!
             next_act = "clarify_or_escalate"
-        elif "corrective_mcp_fallback" not in attempted_actions and "search_university_website" not in plan.required_tools:
+        elif "corrective_mcp_fallback" not in attempted_actions:
+            # Allow Corrective MCP Round 2 whenever facts (deadlines, rates, hours, CPT/OPT) are still missing!
             next_act = "corrective_mcp_fallback"
         elif "corrective_query_rewrite" not in attempted_actions and len(rag_passages) < 2:
             next_act = "corrective_query_rewrite"
@@ -1143,11 +1160,28 @@ def run_agentic_rag_turn(
         )
         return _filter_passages_by_relevance(res.get("results") or [], plan)
 
-    def _do_live_mcp(q_text: str) -> Tuple[List[Dict[str, Any]], str]:
+    _DEPT_SUBDOMAINS: Dict[str, str] = {
+        "seis": "software.stthomas.edu,engineering.stthomas.edu",
+        "engineering_grad": "engineering.stthomas.edu,software.stthomas.edu",
+        "ocb_grad": "business.stthomas.edu",
+        "sol_admissions": "law.stthomas.edu",
+        "cas_grad": "cas.stthomas.edu",
+        "soed_grad": "education.stthomas.edu",
+        "mfcoh": "health.stthomas.edu",
+        "library": "library.stthomas.edu,www.stthomas.edu",
+        "oiss": "www.stthomas.edu",
+        "transportation": "www.stthomas.edu",
+        "registrar": "www.stthomas.edu",
+        "housing": "www.stthomas.edu",
+        "student_employment": "www.stthomas.edu",
+    }
+
+    def _do_live_mcp(q_text: str, exclude_urls: Optional[List[str]] = None) -> Tuple[List[Dict[str, Any]], str]:
         if not allow_live_mcp:
             return [], ""
         ql = q_text.lower()
-        if re.search(r"\b(?:registration|academic\s+calendar|add/drop)\b", ql):
+        pref_sub = _DEPT_SUBDOMAINS.get(plan.department_id, "")
+        if re.search(r"\b(?:registration|academic\s+calendar|add/drop|spring\s+semester\s+start)\b", ql):
             res = mcp_client.call_mcp_tool("get_academic_calendar", {"term": q_text[:80]})
             out = []
             for k in ("calendar_page", "registrar_page"):
@@ -1163,7 +1197,12 @@ def run_agentic_rag_turn(
                 else []
             )
             return out, "search_campus_events"
-        res = mcp_client.call_mcp_tool("search_university_website", {"query": q_text[:140], "max_results": 3})
+        args: Dict[str, Any] = {"query": q_text[:150], "max_results": 3}
+        if pref_sub:
+            args["preferred_subdomains"] = pref_sub
+        if exclude_urls:
+            args["exclude_urls"] = ",".join(exclude_urls[:8])
+        res = mcp_client.call_mcp_tool("search_university_website", args)
         return list(res.get("verified_results") or []), "search_university_website"
 
     def _do_bls_outlook() -> List[Dict[str, Any]]:
@@ -1299,9 +1338,17 @@ def run_agentic_rag_turn(
                 }
             )
         elif act == "corrective_mcp_fallback" and allow_live_mcp:
-            mcp_q = _build_resolved_mcp_query()
-            mcp_extra, mcp_tname = _do_live_mcp(mcp_q)
-            mcp_results.extend(mcp_extra)
+            already_visited = [m.get("url", "") for m in mcp_results if m.get("url")]
+            if "application_deadlines" in ev.missing_facts:
+                mcp_q = f"{plan.academic_program or 'graduate'} how to apply international application deadlines"
+            else:
+                mcp_q = f"{effective_query} {plan.academic_program} {' '.join(ev.missing_facts)}".strip()
+            mcp_extra, mcp_tname = _do_live_mcp(mcp_q, exclude_urls=already_visited)
+            seen_u = set(already_visited)
+            for item in mcp_extra:
+                if item.get("url") not in seen_u:
+                    seen_u.add(item.get("url"))
+                    mcp_results.append(item)
             if mcp_tname:
                 mcp_tools_called.append(mcp_tname)
             trace.append(
@@ -1309,9 +1356,9 @@ def run_agentic_rag_turn(
                     "iteration": round_num,
                     "node": "corrective_retrieval",
                     "tool_name": f"mcp_fallback:{mcp_tname or 'search_university_website'}",
-                    "tool_input": {"query": mcp_q[:140], "missing_facts": ev.missing_facts},
+                    "tool_input": {"query": mcp_q[:140], "missing_facts": ev.missing_facts, "excluded_visited": len(already_visited)},
                     "tool_output": {"verified_pages": len(mcp_extra), "urls": [x.get("url") for x in mcp_extra[:3]]},
-                    "observation_summary": f"Academic MCP fallback retrieved {len(mcp_extra)} live official webpage(s).",
+                    "observation_summary": f"Corrective MCP Round 2 discovered {len(mcp_extra)} new official webpage(s).",
                     "next_action_summary": "Re-evaluate evidence sufficiency.",
                     "status": "ok" if mcp_extra else "unavailable",
                 }
