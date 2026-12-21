@@ -58,7 +58,8 @@ Executed via `eval_final_30.py` (`data/final_30_audit_results.json`) against the
 8. **Advising scheduling & read-only `"don't book"` guardrail (Q26–Q27):** Preserved Engineering advising context, routed to read-only availability + verified OnceHub scheduler (`https://go.oncehub.com/USTGraduateAdmissions`), and blocked writes when `"don't book"` is specified.
 9. **Frustration recovery & strict one-sentence adherence (Q29–Q30):** Fixed Music Education applicability-vs-enrollment follow-up and recovered prior unresolved context on `"You're repeating yourself. Explain the difference in one sentence."` without triggering repeated-course policies from other colleges.
 
-### Final Verified Results: **30 / 30 PASSED (100.0%)** · Cross-Student Isolation **PASS** · `pytest` **59 / 59 PASSED (100%)**
+### Final Verified Results: **30 / 30 PASSED (100.0%)** · Cross-Student Isolation **PASS** · `pytest` **61 / 61 PASSED (100%)**
+- **LLM-First Structured Turn Planner (`plan_turn_with_llm`):** Verified live across 4 multi-turn typo & elliptical continuity regression flows (`"tuituion cost"` → `"for ms in ai?"`, `"tell me about ms in ai"` → `"i mean tuitin"`, `"housing"` → `"for grad studnts?"` → `"how mch per mnth"`, and `"whats seis 633"` → `"prreqs?"` → `"hw many credts?"`) with 100% pass rate and deterministic fallback when offline.
 
 | Q# | Student | Prompt (Truncated) | Tool / Route Used | Dept | Evidence Status | Result | Latency |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: |

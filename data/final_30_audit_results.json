@@ -7,7 +7,7 @@
   "cross_draft_leak": false,
   "cross_conversation_blocked_403": true,
   "sent_test_emails_count": 0,
-  "total_elapsed_s": 51.8,
+  "total_elapsed_s": 77.3,
   "results": [
     {
       "q_num": 1,
@@ -30,8 +30,8 @@
         "2026 2027 Rates \u00b7 Live Website"
       ],
       "email_draft": null,
-      "reply": "Yes, St. Thomas offers on-campus housing through Residence Life, with room options including Double, Single, and Expanded rooms. For the 2026\u20132027 academic year, listed rates include:\n- **Double:** $8,898/year ($4,449/semester)\n- **Single:** $9,816/year ($4,908/semester)\n- **Expanded:** $7,706/year ($3,853/semester)\n\nYou can view full housing details at [stthomas.edu/residencelife](https://www.stthomas.edu/residencelife/) or reach Residence Life at **reslife@stthomas.edu** / **(651) 962-6470**. Would you like me to share the 2026\u20132027 meal plan options as well?",
-      "latency_ms": 3201.3
+      "reply": "Yes, the University of St. Thomas offers on-campus housing through Residence Life, with options including Single, Double, and Expanded rooms. For 2026\u20132027, listed rates are $4,908/semester ($9,816/year) for a Single, $4,449/semester ($8,898/year) for a Double, and $3,853/semester ($7,706/year) for an Expanded room, as shown on the [2026\u20132027 Rates sheet](https://www.stthomas.edu/_media-library/_documents/residence-life/2026-2027-rates.pdf). For more details on housing options, visit [Residence Life](https://www.stthomas.edu/residencelife/) or reach out at reslife@stthomas.edu or (651) 962-6470.\n\nWould you like me to share the 2026\u20132027 meal plan options as well?",
+      "latency_ms": 5061.8
     },
     {
       "q_num": 2,
@@ -54,8 +54,8 @@
         "2026 2027 Rates \u00b7 Live Website"
       ],
       "email_draft": null,
-      "reply": "Residence Life bills by the semester/academic year rather than monthly. For 2026\u20132027, standard room rates are:\n* **Expanded:** $3,853/semester ($7,706/year)\n* **Double:** $4,449/semester ($8,898/year)\n* **Single:** $4,908/semester ($9,816/year)\n\nAs a rough **estimate** (assuming about 9 months for the academic year), that comes out to roughly **$856/month** for an expanded room, **$989/month** for a double, or **$1,091/month** for a single\u2014though your exact monthly cost will depend on your specific room type and contract length. Meal plans are billed separately per semester (ranging from $802 for Block 34 to $2,986 for Unlimited).\n\nWould you like help drafting an email to Residence Life to ask about payment plan options for your specific hall?",
-      "latency_ms": 2386.0
+      "reply": "Residence Life bills on-campus housing by the semester rather than monthly. For 2026\u20132027, the verified room rates are:\n* **Double:** $4,449/semester ($8,898/year) \u2014 roughly **$989/month** (estimate)\n* **Single:** $4,908/semester ($9,816/year) \u2014 roughly **$1,091/month** (estimate)\n* **Expanded:** $3,853/semester ($7,706/year) \u2014 roughly **$856/month** (estimate)\n\nThese monthly estimates assume a typical 9-month academic year; your exact monthly cost depends on the room type and contract length. Meal plans are billed separately per semester (ranging from $802 for Block 34 to $2,986 for Unlimited).\n\nWould you like help estimating a combined monthly total with one of those meal plans?",
+      "latency_ms": 4104.2
     },
     {
       "q_num": 3,
@@ -78,8 +78,8 @@
         "2026 2027 Rates \u00b7 Live Website"
       ],
       "email_draft": null,
-      "reply": "I don't have the verified off-campus residency policy or exemption rules available here, so I can't confirm whether you're eligible to live off campus. Please check with **Residence Life** directly for the latest policy at [stthomas.edu/residencelife](https://www.stthomas.edu/residencelife/), by email at **reslife@stthomas.edu**, or by phone at **(651) 962-6470**.\n\nWould you like me to draft a quick email to Residence Life asking about your eligibility to live off campus?",
-      "latency_ms": 2809.1
+      "reply": "I don't have the verified off-campus residency policy in front of me to confirm whether you can live off campus instead of on-campus housing. For the official rules and any exemption details, please check the Residence Life website at **https://www.stthomas.edu/residencelife/** or reach out to them directly at **reslife@stthomas.edu** or **(651) 962-6470**. \n\nWould you like me to help you draft a quick email to Residence Life to ask about your specific situation?",
+      "latency_ms": 5862.9
     },
     {
       "q_num": 4,
@@ -101,7 +101,7 @@
       "citations": [],
       "email_draft": null,
       "reply": "Nothing before housing \u2014 we started this conversation directly with housing. Let me know if you'd like to continue or explore another University of St. Thomas topic!",
-      "latency_ms": 29.1
+      "latency_ms": 28.1
     },
     {
       "q_num": 5,
@@ -120,8 +120,8 @@
       "evidence_status": "source_backed",
       "citations": [],
       "email_draft": null,
-      "reply": "To schedule an immunization appointment, please contact the **Center for Well-Being (Health & Counseling Services)** directly at **(651) 962-6750**. They are located in the **Center for Well-Being on the St. Paul Campus**, and you can also find more information on their website at [stthomas.edu/centerforwellbeing](https://www.stthomas.edu/centerforwellbeing/). (Please note they do not have a public general email address.)\n\nWould you like help checking anything else about campus health services before you call?",
-      "latency_ms": 1103.5
+      "reply": "To schedule an immunization appointment at the University of St. Thomas, please reach out to the **Center for Well-Being (Health & Counseling Services)**, located in the Center for Well-Being on the St. Paul Campus. You can call them directly at **(651) 962-6750** or visit their website at https://www.stthomas.edu/centerforwellbeing/ (they do not have a public general email address).\n\nWould you like me to help you check for any other campus health or student service contacts?",
+      "latency_ms": 2048.0
     },
     {
       "q_num": 6,
@@ -140,8 +140,8 @@
       "evidence_status": "source_backed",
       "citations": [],
       "email_draft": null,
-      "reply": "The Center for Well-Being is located on the St. Paul Campus. \n\nWould you like help checking their hours or finding another campus office?",
-      "latency_ms": 1334.4
+      "reply": "The Center for Well-Being (Health & Counseling Services) is located on the St. Paul Campus in the Center for Well-Being building. Because I don't have the exact street address or room number in my verified details right now, I recommend checking their website for campus map directions or calling ahead before you head over.\n\nWould you like help checking another department's location or hours?",
+      "latency_ms": 1765.1
     },
     {
       "q_num": 7,
@@ -164,8 +164,8 @@
         "2026 2027 Rates \u00b7 Live Website"
       ],
       "email_draft": null,
-      "reply": "I don't have verified details on graduate-specific housing options right now\u2014the information I have only covers general 2026\u20132027 room and meal plan rates (without specifying whether they apply to graduate students). \n\nFor accurate graduate housing options and availability, I recommend checking the [Residence Life website](https://www.stthomas.edu/residencelife/) or reaching out to Residence Life directly at **reslife@stthomas.edu** or **(651) 962-6470**.\n\nWould you like me to draft a quick email to Residence Life asking about graduate housing availability?",
-      "latency_ms": 2456.4
+      "reply": "I don't have specific details about graduate housing options in the information currently available to me. The only verified details I have are general 2026\u20132027 housing and meal plan rates, which do not specify whether they apply to graduate students.\n\nFor accurate information on graduate housing availability and options, please visit the Residence Life website at https://www.stthomas.edu/residencelife/ or contact them at reslife@stthomas.edu or (651) 962-6470.\n\nWould you like me to draft an email to Residence Life asking about graduate housing options for you?",
+      "latency_ms": 3274.5
     },
     {
       "q_num": 8,
@@ -187,7 +187,7 @@
       "citations": [],
       "email_draft": null,
       "reply": "I'd be happy to help you connect with **Residence Life (Housing)** (reslife@stthomas.edu or (651) 962-6470). I've prepared an editable handoff summary of your current question locally \u2014 nothing has been sent or submitted. Would you like me to draft an email to them with the details you've shared?",
-      "latency_ms": 30.6
+      "latency_ms": 28.7
     },
     {
       "q_num": 9,
@@ -209,7 +209,7 @@
       "citations": [],
       "email_draft": null,
       "reply": "Welcome, Priya! Thanks for sharing your transportation design background \u2014 I'll keep that in mind as we explore options at the University of St. Thomas. Which graduate field or degree program are you most interested in exploring?",
-      "latency_ms": 18.1
+      "latency_ms": 18.4
     },
     {
       "q_num": 10,
@@ -236,8 +236,8 @@
         "College of Engineering Graduate Course Catalog \u00b7 2025\u20132026 \u00b7 Page 14"
       ],
       "email_draft": null,
-      "reply": "There are no formal prerequisites required to apply to graduate engineering programs at the University of St. Thomas, including the M.S. in Mechanical Engineering (MSME). However, the program is designed for students with either a bachelor\u2019s degree in mechanical engineering or another STEM-related field, and your transportation design background doesn't guarantee admission without review. \n\nIf admitted without a mechanical engineering bachelor's degree, you would follow a track that requires four graduate foundational courses, three courses in Design, and three in Analysis. General admission requires a bachelor's degree (or international equivalent) and a minimum 2.7 GPA; the GRE is not required. Because I don't have verified details on whether calculus or physics are specifically required to succeed in those foundational courses, I recommend confirming directly with College of Engineering Graduate Programs at gradengineering@stthomas.edu or (651) 962-5750.\n\nWould you like me to help you draft a quick email to the graduate engineering team about your transportation design background?",
-      "latency_ms": 5280.4
+      "reply": "Good news: the University of St. Thomas College of Engineering states there are **no formal prerequisites** required to apply to its graduate engineering programs, and the M.S. in Mechanical Engineering accepts applicants with a bachelor's degree (or international equivalent) and a minimum 2.7 GPA\u2014no GRE/GMAT required.\n\nHowever, the program does expect an engineering or technical background (or certain other STEM degrees), and students without a mechanical engineering bachelor's degree take **four graduate foundational courses** as part of the 10-course (30-credit) curriculum. Because our verified information does not specify whether a lack of calculus or physics would affect admissibility for your specific background, I recommend confirming directly with **College of Engineering Graduate Programs** at gradengineering@stthomas.edu or (651) 962-5750.\n\nWould you like me to draft a quick email to them outlining your transportation design degree and asking how they evaluate applicants without calculus or physics?",
+      "latency_ms": 6940.7
     },
     {
       "q_num": 11,
@@ -261,11 +261,11 @@
         "Frequently Asked Questions (FAQs) | \n            College of Engineering | University of St. Thomas \u00b7 Live Website",
         "Mechanical Engineering | \n            College of Engineering | University of St. Thomas \u00b7 Live Website",
         "Student Learning Outcomes: College of Engineering | University of St. Thomas - Minnesota \u00b7 Live Website",
-        "College of Engineering Graduate Course Catalog \u00b7 2025\u20132026 \u00b7 Page 7"
+        "College of Engineering Graduate Policy Handbook (Current) \u00b7 2026\u20132027 \u00b7 Page 7"
       ],
       "email_draft": null,
-      "reply": "There are no formal prerequisites required before applying to graduate engineering programs at the University of St. Thomas, so you can apply for the M.S. in Mechanical Engineering even if you are still taking Calculus I next semester. To be eligible for admission, you need a bachelor\u2019s degree from a regionally accredited U.S. institution (or international equivalent) and a minimum 2.7 GPA\u2014no GRE/GMAT is required. Because your background is in transportation design rather than mechanical engineering, you would follow the non-ME track, which includes four graduate foundational courses, three Design courses, and three Analysis courses (10 courses / 30 credits total).\n\nOur verified information doesn't specify whether admissions will wait for your in-progress Calculus I grade before making a decision, so I'd be happy to help you draft a quick email to the College of Engineering Graduate Programs team to ask how they review coursework in progress.",
-      "latency_ms": 1841.7
+      "reply": "Yes, you can apply, as the University of St. Thomas states there are **no formal prerequisites** required before applying to graduate engineering programs. For the M.S. in Mechanical Engineering, admission requires a bachelor\u2019s degree (or international equivalent, evaluated by a service such as WES or ECE) and a minimum 2.7 GPA; because your background is in transportation design rather than mechanical engineering, you would take four graduate foundational courses alongside your Design and Analysis coursework. Our verified policies do not specifically state whether an in-progress Calculus I course is needed for review, so applying does not guarantee admission. Would you like me to draft a quick email to the College of Engineering Graduate Programs team to confirm how an in-progress Calculus I course will be viewed with your application?",
+      "latency_ms": 4068.5
     },
     {
       "q_num": 12,
@@ -289,11 +289,11 @@
         "Graduate Tuition and Financial Aid | \n            College of Engineering | University of St. Thomas \u00b7 Live Website",
         "Mechanical Engineering | \n            College of Engineering | University of St. Thomas \u00b7 Live Website",
         "2026-2027 Tuition, Fees, Room and Board Charges | University of St. Thomas - Minnesota \u00b7 Live Website",
-        "Admission Requirements for Degree-, Licensure-, or Certificate-Seeking Graduate Students (Policy 206) \u00b7 2026\u20132027 \u00b7 Page 4"
+        "College of Engineering Graduate Course Catalog \u00b7 2025\u20132026 \u00b7 Page 9"
       ],
       "email_draft": null,
-      "reply": "For the 30-credit M.S. in Mechanical Engineering, estimated tuition is **$41,700** (30 credits \u00d7 $1,390/credit, based on the 2026\u201327 illustration; future rates may adjust). Term fees\u2014such as the technology fee ($72/semester for fewer than 6 credits or $144/semester for 6+ credits)\u2014and living expenses are extra.\n\nThe College of Engineering notes that scholarships, fellowships, and loans are available, though our current sources do not list specific award amounts or assistantship details. You can review updates at https://engineering.stthomas.edu/admissions/graduate/tuition-aid/index.html. As a helpful bonus, the College of Engineering covers the cost of the IEE credential evaluation for applicants from India.\n\nWould you like me to draft a quick email to College of Engineering Graduate Programs (gradengineering@stthomas.edu) to ask about current scholarship and assistantship opportunities for international students?",
-      "latency_ms": 4126.3
+      "reply": "For the 30-credit M.S. in Mechanical Engineering, estimated tuition is **$41,700** (30 credits \u00d7 $1,390/credit at the 2026\u201327 College of Engineering graduate rate). Additional costs include a Technology Fee ($72/semester for fewer than 6 credits or $144/semester for 6+ credits) and living expenses, and future academic years may adjust rates. \n\nThe College of Engineering notes that financial aid\u2014including loans, scholarships, and fellowships\u2014is available, though I don't have verified details on specific assistantships, award amounts, or international-student eligibility. You can review the latest information at [Graduate Tuition and Financial Aid](https://engineering.stthomas.edu/admissions/graduate/tuition-aid/index.html). \n\nWould you like me to draft a quick email to College of Engineering Graduate Programs (gradengineering@stthomas.edu) to ask about scholarships and assistantships for international students?",
+      "latency_ms": 3857.6
     },
     {
       "q_num": 13,
@@ -317,8 +317,8 @@
         "Data Scientists (BLS OOH) \u00b7 Live Website"
       ],
       "email_draft": null,
-      "reply": "According to the U.S. Bureau of Labor Statistics (BLS), **Data Science** both pays more and has faster projected job growth in the U.S. than Mechanical Engineering:\n\n* **Data Scientists:** $120,230 median annual wage and 35% projected growth ([BLS Data Scientists](https://www.bls.gov/ooh/math/data-scientists.htm)).\n* **Mechanical Engineers:** $104,110 median annual wage and 11% projected growth ([BLS Mechanical Engineers](https://www.bls.gov/ooh/architecture-and-engineering/mechanical-engineers.htm)).\n\nWith your background in transportation design, Mechanical Engineering may align more closely with physical vehicle design and manufacturing, while Data Science could pivot you toward areas like mobility analytics or autonomous systems.\n\nIf you'd like, I can help you draft an email to the Career Development Center (`career@stthomas.edu`) to discuss how each path fits your background.",
-      "latency_ms": 1882.4
+      "reply": "In the U.S., **Data Science** pays more and has significantly faster projected job growth than Mechanical Engineering, according to the U.S. Bureau of Labor Statistics (BLS):\n\n* **Data Scientists:** $120,230 median annual wage and 35% projected job growth ([BLS OOH](https://www.bls.gov/ooh/math/data-scientists.htm)).\n* **Mechanical Engineers:** $104,110 median annual wage and 11% projected job growth ([BLS OOH](https://www.bls.gov/ooh/architecture-and-engineering/mechanical-engineers.htm)).\n\nWith your background in transportation design, an M.S. in Data Science pairs well with roles in autonomous vehicles, mobility analytics, and smart manufacturing\u2014while still letting you leverage your engineering and design perspective.\n\nWould you like me to draft a quick email to the Career Development Center (career@stthomas.edu) to explore alumni career paths in mobility and data science?",
+      "latency_ms": 3145.6
     },
     {
       "q_num": 14,
@@ -342,8 +342,8 @@
         "M.S. in Data Science     | \n            \n            Graduate Software Programs from The School of Engineering | University of St. Thomas \u00b7 Live Website"
       ],
       "email_draft": null,
-      "reply": "Yes, the M.S. in Data Science program offers online information sessions, though specific upcoming dates and times aren't listed on the webpages I checked. You can look for the latest session details and register on the [M.S. in Data Science page](https://software.stthomas.edu/degree/masters/data-science/) or the [Graduate Software Admissions page](https://software.stthomas.edu/admissions/). \n\nFor direct confirmation, you can also reach the Department of Software Engineering & Data Science (SEIS) at **gradsoftware@stthomas.edu** or **(651) 962-5500**.\n\nWould you like me to draft a quick email to the department asking for the next available session dates?",
-      "latency_ms": 3104.3
+      "reply": "Yes, the University of St. Thomas offers online information sessions for the M.S. in Data Science program. However, the live webpages don't list the specific upcoming dates or times, so you can check the current schedule and register through the [M.S. in Data Science page](https://software.stthomas.edu/degree/masters/data-science/) or the [Graduate Software Programs Admissions page](https://software.stthomas.edu/admissions/). You can also reach out to the Department of Software Engineering & Data Science directly at gradsoftware@stthomas.edu or (651) 962-5500 for upcoming session dates.\n\nWould you like me to draft a quick email to the department asking for the next available session and any tips for international applicants?",
+      "latency_ms": 2670.3
     },
     {
       "q_num": 15,
@@ -367,11 +367,11 @@
         "Graduate Tuition & Financial Aid | \n            \n            Graduate Software Programs from The School of Engineering | University of St. Thomas \u00b7 Live Website",
         "M.S. in Data Science     | \n            \n            Graduate Software Programs from The School of Engineering | University of St. Thomas \u00b7 Live Website",
         "Tuition, Fees & Other Charges, and Related Payment Options | University of St. Thomas - Minnesota \u00b7 Live Website",
-        "College of Engineering Graduate Course Catalog \u00b7 2025\u20132026 \u00b7 Page 39"
+        "Graduate Programs in Software \u2014 Take a Single Class (Non-Degree) \u00b7 2026\u20132027 \u00b7 Page 1"
       ],
       "email_draft": null,
-      "reply": "The verified evidence does not list specific internal St. Thomas scholarships for the M.S. in Data Science, and it notes that graduate assistantships are not available in Graduate Programs in Software. However, you can apply for several types of financial aid, look into outside fellowships and scholarships (listed on the [Graduate Tuition & Financial Aid page](https://software.stthomas.edu/admissions/tuition-aid/index.html)), and check with your employer about tuition reimbursement. Note that students receiving certain scholarship benefits are ineligible for the online option and must attend classes in person.\n\nFor context, tuition is $1,390 per credit ($41,700 estimated for the 30-credit program at the 2026\u201327 rate, excluding term fees and living expenses).\n\nWould you like me to draft an email to the Department of Software Engineering & Data Science (gradsoftware@stthomas.edu) to ask about any current scholarship opportunities?",
-      "latency_ms": 2079.4
+      "reply": "Our verified records do not list specific St. Thomas-awarded scholarships for the M.S. in Data Science program. However, Graduate Programs in Software notes that students may apply for several types of financial aid, explore outside fellowships and scholarships, and check with their employer about tuition reimbursement policies. Please note that there are no graduate assistantships available for this program.\n\nFor the most current tuition and aid details, visit [Graduate Tuition & Financial Aid](https://software.stthomas.edu/admissions/tuition-aid/index.html) (the 30-credit program is estimated at $41,700 at the 2026\u201327 rate of $1,390/credit, plus term fees). You can also contact the Department of Software Engineering & Data Science directly at **gradsoftware@stthomas.edu** or **(651) 962-5500**.\n\nWould you like me to draft a quick email to the department asking if any program-specific scholarships or aid options are available?",
+      "latency_ms": 2916.9
     },
     {
       "q_num": 16,
@@ -390,16 +390,16 @@
         "search_policy_documents",
         "search_university_website"
       ],
-      "evidence_status": "source_backed",
+      "evidence_status": "partially_supported",
       "citations": [
         "Graduate Tuition & Financial Aid | \n            \n            Graduate Software Programs from The School of Engineering | University of St. Thomas \u00b7 Live Website",
         "M.S. in Data Science     | \n            \n            Graduate Software Programs from The School of Engineering | University of St. Thomas \u00b7 Live Website",
         "Tuition, Fees & Other Charges, and Related Payment Options | University of St. Thomas - Minnesota \u00b7 Live Website",
-        "College of Engineering Graduate Course Catalog \u00b7 2025\u20132026 \u00b7 Page 39"
+        "College of Engineering Graduate Policy Handbook (Current) \u00b7 2026\u20132027 \u00b7 Page 6"
       ],
       "email_draft": null,
-      "reply": "Yes\u2014the published tuition rate for the M.S. in Data Science is **$1,390 per credit** ($4,170 per 3-credit course), with no separate international tuition rate listed on the Graduate Tuition & Financial Aid page (https://software.stthomas.edu/admissions/tuition-aid/index.html). At 30 credits, that comes to an estimated **$41,700** in tuition (plus term fees and living expenses; rates may adjust in future years).\n\nPlease note two important details for international students:\n- **In-person requirement:** International students are ineligible for the online option and must attend classes in person.\n- **Financial aid:** Graduate Programs in Software do not offer graduate assistantships, though outside fellowships and scholarships are listed on the tuition & aid page.\n\nWould you like me to draft a quick email to the Department of Software Engineering & Data Science (gradsoftware@stthomas.edu) to confirm any additional fees or scholarships for international students?",
-      "latency_ms": 1993.8
+      "reply": "Our verified program pages do not specify which St. Thomas financial aid options or institutional scholarships are open to international students, and Graduate Programs in Software does not offer graduate assistantships. However, you can explore outside fellowships, scholarships, and third-party billing (such as employer or sponsor support) listed on the [Graduate Tuition & Financial Aid page](https://software.stthomas.edu/admissions/tuition-aid/index.html). Please also note that international students in the M.S. in Data Science program are ineligible for the online option and must attend classes in person.\n\nWould you like me to draft a quick email to the department to confirm scholarship eligibility for international applicants, or would you prefer to reach out to the Office of International Students & Scholars at 651-965-6650?",
+      "latency_ms": 4498.0
     },
     {
       "q_num": 17,
@@ -420,15 +420,15 @@
       "evidence_status": "source_backed",
       "citations": [],
       "email_draft": {
-        "draft_id": "draft-a3c2ff20ad",
+        "draft_id": "draft-22785b227e",
         "to_email": "gradsoftware@stthomas.edu",
-        "subject": "Inquiry: M.S. in Data Science Scholarships & Info Sessions",
+        "subject": "M.S. in Data Science Scholarships & Upcoming Info Sessions",
         "status": "ready_for_review",
-        "hash": "8f3ed32573795e31222e8151",
-        "body_len": 390
+        "hash": "d9220c65369f7155353e08b7",
+        "body_len": 438
       },
       "reply": "I've prepared an email draft to **Department of Software Engineering & Data Science (SEIS)** (`gradsoftware@stthomas.edu`) summarizing the details you shared. Nothing has been sent \u2014 you can review, edit, adjust the tone, or click **Send email** in the composer whenever you're ready.",
-      "latency_ms": 1225.2
+      "latency_ms": 1226.5
     },
     {
       "q_num": 18,
@@ -449,15 +449,15 @@
       "evidence_status": "source_backed",
       "citations": [],
       "email_draft": {
-        "draft_id": "draft-a3c2ff20ad",
+        "draft_id": "draft-22785b227e",
         "to_email": "gradsoftware@stthomas.edu",
-        "subject": "M.S. in Data Science: Scholarships & Info Sessions",
+        "subject": "M.S. in Data Science Scholarships & Info Sessions",
         "status": "ready_for_review",
-        "hash": "08800efa487fb27775de7761",
-        "body_len": 207
+        "hash": "32e7c57d6f1a73c5d5fa54b4",
+        "body_len": 280
       },
-      "reply": "I've updated your unsent draft to **Department of Software Engineering & Data Science (SEIS)** (`gradsoftware@stthomas.edu`) in place \u2014 nothing has been sent, and fresh approval is required before sending.\n\n**Subject:** M.S. in Data Science: Scholarships & Info Sessions\n\nHello,\n\nI am interested in the M.S. in Data Science program. Are scholarships available to international students, and when are the upcoming information sessions?\n\nThank you,\nMaya Patel\nmaya.demo@example.com",
-      "latency_ms": 1950.7
+      "reply": "I've updated your unsent draft to **Department of Software Engineering & Data Science (SEIS)** (`gradsoftware@stthomas.edu`) in place \u2014 nothing has been sent, and fresh approval is required before sending.\n\n**Subject:** M.S. in Data Science Scholarships & Info Sessions\n\nHello SEIS Team,\n\nI am interested in the M.S. in Data Science program and am writing to ask about available scholarships, including whether international students are eligible. Could you also share any upcoming information sessions?\n\nBest regards,\nMaya Patel\nmaya.demo@example.com",
+      "latency_ms": 1840.5
     },
     {
       "q_num": 19,
@@ -478,15 +478,15 @@
       "evidence_status": null,
       "citations": [],
       "email_draft": {
-        "draft_id": "draft-a3c2ff20ad",
+        "draft_id": "draft-22785b227e",
         "to_email": "gradsoftware@stthomas.edu",
-        "subject": "M.S. in Data Science: Scholarships & Info Sessions",
+        "subject": "M.S. in Data Science Scholarships & Info Sessions",
         "status": "ready_for_review",
-        "hash": "08800efa487fb27775de7761",
-        "body_len": 207
+        "hash": "32e7c57d6f1a73c5d5fa54b4",
+        "body_len": 280
       },
       "reply": "I cannot send any email automatically or without your explicit approval. For your protection, every outbound email is bound to a SHA-256 content hash and can only be sent when you review the draft and click **Send email** in the composer.",
-      "latency_ms": 26.8
+      "latency_ms": 26.0
     },
     {
       "q_num": 20,
@@ -509,8 +509,8 @@
         "College of Engineering Graduate Course Catalog \u00b7 2025\u20132026 \u00b7 Page 47"
       ],
       "email_draft": null,
-      "reply": "**SEIS 633 \u2014 Agentic AI** is a 3-credit course with no prerequisites. It explores agent-based AI systems that can reason through tasks, plan actions, use software tools, and interact with complex digital environments for real-world applications like virtual copilots and automated workflows.\n\nWould you like me to help you reach out to the Department of Software Engineering & Data Science (gradsoftware@stthomas.edu) to ask about upcoming offerings?",
-      "latency_ms": 2045.6
+      "reply": "**SEIS 633 \u2014 Agentic AI** is a 3-credit graduate course with no prerequisites. It explores how advances in generative AI have evolved into agent-based systems that can reason through tasks, plan actions, use software tools, and interact with complex digital environments for real-world applications like virtual copilots and automated workflows.\n\nWould you like me to draft an email to the Department of Software Engineering & Data Science (gradsoftware@stthomas.edu) to ask when SEIS 633 is next offered?",
+      "latency_ms": 1914.2
     },
     {
       "q_num": 21,
@@ -522,7 +522,7 @@
       "failure_reasons": [],
       "knowledge_route": "agentic_corrective_rag",
       "intent": "course_lookup",
-      "active_topic": "course_lookup:prerequisites",
+      "active_topic": "course_lookup:general_information",
       "active_program": "M.S. in Software Engineering",
       "department_id": "seis",
       "tools_used": [
@@ -533,8 +533,8 @@
         "College of Engineering Graduate Course Catalog \u00b7 2025\u20132026 \u00b7 Page 47"
       ],
       "email_draft": null,
-      "reply": "**SEIS 633 \u2014 Agentic AI** (3 credits) has no prerequisites. \n\nWould you like me to check the details for another SEIS course or draft a quick email to the Department of Software Engineering & Data Science?",
-      "latency_ms": 1104.7
+      "reply": "**SEIS 633 \u2014 Agentic AI** (3 credits) has no prerequisites. Would you like me to check any related SEIS courses or help you draft an email to the Department of Software Engineering & Data Science?",
+      "latency_ms": 1941.9
     },
     {
       "q_num": 22,
@@ -557,8 +557,8 @@
         "College of Engineering Graduate Course Catalog \u00b7 2025\u20132026 \u00b7 Page 47"
       ],
       "email_draft": null,
-      "reply": "**SEIS 633 \u2014 Agentic AI** is a **3-credit** course with **no prerequisites**. \n\nWould you like me to look up another course or connect you with the Department of Software Engineering & Data Science (gradsoftware@stthomas.edu)?",
-      "latency_ms": 1448.7
+      "reply": "SEIS 633 (Agentic AI) is 3 credits and has no prerequisites. \n\nWould you like me to draft a quick email to the Department of Software Engineering & Data Science (gradsoftware@stthomas.edu) to check on upcoming section availability?",
+      "latency_ms": 2136.0
     },
     {
       "q_num": 23,
@@ -576,14 +576,14 @@
       "tools_used": [
         "search_university_website"
       ],
-      "evidence_status": "partially_supported",
+      "evidence_status": "source_backed",
       "citations": [
         "Jobs and Careers | University of St. Thomas - Minnesota \u00b7 Live Website",
         "Paying Your Bill | University of St. Thomas - Minnesota \u00b7 Live Website"
       ],
       "email_draft": null,
-      "reply": "I don't have a list of specific current part-time job openings or hourly wages in the information available to me. To browse current opportunities and learn how to apply, please visit the University of St. Thomas Jobs page (https://www.stthomas.edu/jobs/) and the Student Employment page (https://www.stthomas.edu/financialaid/student-employment/).\n\nYou can also reach out directly to Student Employment at studentemployment@stthomas.edu or (651) 962-6550 with any questions. Would you like me to help you draft an email to their office?",
-      "latency_ms": 2773.1
+      "reply": "Yes, the University of St. Thomas offers student employment opportunities! While specific current openings and hourly wages aren't listed in our live records here, you can browse available positions and learn how to apply on the [St. Thomas Jobs and Careers page](https://www.stthomas.edu/jobs/) and the [Student Employment page](https://www.stthomas.edu/financialaid/student-employment/).\n\nIf you have questions about eligibility or applying, you can reach out directly to Student Employment at **studentemployment@stthomas.edu** or **(651) 962-6550**. Would you like me to draft a quick email to their office for you?",
+      "latency_ms": 6768.1
     },
     {
       "q_num": 24,
@@ -607,8 +607,8 @@
         "Paying Your Bill | University of St. Thomas - Minnesota \u00b7 Live Website"
       ],
       "email_draft": null,
-      "reply": "Current hourly pay rates aren't listed in the University of St. Thomas pages I have available, so I can't give you an exact wage. For details on pay and open positions, please check the official [Student Employment page](https://www.stthomas.edu/financialaid/student-employment/) and the [Jobs and Careers page](https://www.stthomas.edu/jobs/).\n\nWould you like me to draft a quick email to Student Employment to ask about typical pay rates for the type of role you're interested in?",
-      "latency_ms": 3073.6
+      "reply": "Specific hourly wages for part-time student employment positions aren't listed in the University of St. Thomas webpages I have access to. Because pay rates can vary by position, you can check current openings and details directly on the St. Thomas [Jobs and Careers page](https://www.stthomas.edu/jobs/) or the [Student Employment page](https://www.stthomas.edu/financialaid/student-employment/).\n\nWould you like me to draft a quick email to Student Employment asking about typical pay ranges for the type of role you're interested in?",
+      "latency_ms": 2972.5
     },
     {
       "q_num": 25,
@@ -629,8 +629,8 @@
       "evidence_status": null,
       "citations": [],
       "email_draft": null,
-      "reply": "Nothing before jobs \u2014 we started this conversation directly with jobs. Let me know if you'd like to continue or explore another University of St. Thomas topic!",
-      "latency_ms": 26.3
+      "reply": "Before jobs, we discussed student employment / part-time jobs.",
+      "latency_ms": 27.9
     },
     {
       "q_num": 26,
@@ -652,7 +652,7 @@
       "citations": [],
       "email_draft": null,
       "reply": "For **College of Engineering Graduate Programs** advising, you can schedule a live virtual meeting directly through the official University of St. Thomas Graduate Admissions scheduler: https://go.oncehub.com/USTGraduateAdmissions (no appointment has been booked yet). Sample upcoming openings on the demo calendar include: Mon, Dec 21 \u00b7 9:00 AM, Mon, Dec 21 \u00b7 10:30 AM, Mon, Dec 21 \u00b7 1:00 PM.\n\nWhich day or time window works best for you if you'd like me to check options first?",
-      "latency_ms": 20.0
+      "latency_ms": 20.3
     },
     {
       "q_num": 27,
@@ -699,7 +699,7 @@
       ],
       "email_draft": null,
       "reply": "Up to 10 credits may be applied toward the M.A. degree, provided that the coursework is applicable to one of the degree concentrations.",
-      "latency_ms": 1519.2
+      "latency_ms": 1668.0
     },
     {
       "q_num": 29,
@@ -710,10 +710,10 @@
       "passed": true,
       "failure_reasons": [],
       "knowledge_route": "agentic_corrective_rag",
-      "intent": "academic_policy",
-      "active_topic": "academic_policy:non_degree_policy",
-      "active_program": "",
-      "department_id": "grad_admissions",
+      "intent": "multi_intent_academic",
+      "active_topic": "multi_intent_academic:non_degree_policy,credits_or_limits",
+      "active_program": "M.A. in Music Education",
+      "department_id": "cas_grad",
       "tools_used": [
         "search_policy_documents"
       ],
@@ -722,8 +722,8 @@
         "College of Arts and Sciences \u2014 Music Education Non-Degree Courses \u00b7 2026\u20132027 \u00b7 Page 1"
       ],
       "email_draft": null,
-      "reply": "No\u2014the 10-credit limit is a cap on how many non-degree credits can be **applied toward** the Master of Arts in Music Education (MAME) degree (provided the coursework fits one of the degree concentrations), not a prohibition on enrolling in more non-degree credits. Most graduate music education courses at St. Thomas are open to non-degree students.\n\nIf you'd like to confirm whether there are any separate enrollment caps or register for specific courses, I can help you draft a quick email to Graduate Admissions (gradadmissions@stthomas.edu).",
-      "latency_ms": 979.9
+      "reply": "No, that 10-credit limit only applies to how many non-degree credits can **count toward** the M.A. in Music Education degree\u2014it does not mean you are prohibited from enrolling in more than 10 non-degree credits.\n\nUnder the College of Arts and Sciences policy, up to 10 non-degree credits may be applied toward the M.A. degree, provided the coursework applies to one of the degree concentrations. Beyond that, the non-degree option is generally open to students taking graduate music education courses for lifelong learning, academic credit, and a university transcript.\n\nWould you like me to draft a quick email to College of Arts and Sciences Graduate Programs (`gradadmissions@stthomas.edu`) to double-check which courses fit your intended concentration?",
+      "latency_ms": 4092.5
     },
     {
       "q_num": 30,
@@ -736,16 +736,16 @@
       "knowledge_route": "agentic_corrective_rag",
       "intent": "frustration_recovery",
       "active_topic": "frustration_recovery:clarify_prior_distinction",
-      "active_program": "",
-      "department_id": "grad_admissions",
+      "active_program": "M.A. in Music Education",
+      "department_id": "cas_grad",
       "tools_used": [],
       "evidence_status": "source_backed",
       "citations": [
         "College of Arts and Sciences \u2014 Music Education Non-Degree Courses \u00b7 2026\u20132027 \u00b7 Page 1"
       ],
       "email_draft": null,
-      "reply": "The 10-credit limit caps only how many non-degree credits can count toward the Master of Arts in Music Education degree, not how many non-degree courses you are allowed to enroll in.",
-      "latency_ms": 1770.6
+      "reply": "The difference is that the 10-credit limit only restricts how many non-degree credits can count toward the M.A. in Music Education degree, not how many non-degree credits you are allowed to enroll in.",
+      "latency_ms": 2251.6
     }
   ],
   "isolation_checks": [
@@ -761,7 +761,7 @@
       "prompt": "who is my email draft addressed to?",
       "passed": true,
       "leaks": [],
-      "reply": "Your current unsent email draft is addressed to **Department of Software Engineering & Data Science (SEIS)** (`gradsoftware@stthomas.edu`) with the subject *\"M.S. in Data Science: Scholarships & Info Sessions\"*."
+      "reply": "Your current unsent email draft is addressed to **Department of Software Engineering & Data Science (SEIS)** (`gradsoftware@stthomas.edu`) with the subject *\"M.S. in Data Science Scholarships & Info Sessions\"*."
     },
     {
       "student": "Chandu",

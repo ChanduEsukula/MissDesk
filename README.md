@@ -23,7 +23,7 @@ bash run.sh                  # Starts llama-server (:11440) and FastAPI (:8765)
 Open **http://127.0.0.1:8765**.
 
 ## Verified Engineering Results (`feat/gemini-agentic-corrective-rag`)
-- **Automated `pytest` Suite (`tests/`):** **59 / 59 Passed (100%)** (`14` grounding contradiction tests, `2` conversation isolation & precedence tests, `14` integration/RAG/PDF/recovery tests, `7` policy scoping tests, `2` UI contract tests, `10` university RAG/MCP/contact/email concierge/escalation tests, `5` Agentic RAG/Gemini Embedding 2/course DB tests, `5` final QA regression tests).
+- **Automated `pytest` Suite (`tests/`):** **61 / 61 Passed (100%)** (`14` grounding contradiction tests, `2` conversation isolation & precedence tests, `14` integration/RAG/PDF/recovery tests, `7` policy scoping tests, `2` UI contract tests, `10` university RAG/MCP/contact/email concierge/escalation tests, `5` Agentic RAG/Gemini Embedding 2/course DB tests, `7` final QA & LLM-planner typo/continuity regression tests).
 - **Final 30-Question End-to-End Conversational QA Audit (`eval_final_30.py`, Test Mode):** **30 / 30 Passed (100.0%)** across 8 isolated student threads (`Chandu`, `Luis`, `Priya`, `Maya`, `Alex`, `Jordan`, `Sam`, `Noor`) + **Cross-Student Isolation PASS** (`0` transient/persistent leaks, `403 Forbidden` on cross-student conversation reads, `0` auto-sent emails, `0` unauthorized bookings).
 - **104-Scenario University-Wide Evaluation (`eval_university_100.py`, 65 retrieval-evaluable + 26 routing + 6 safety + 7 abstention):**
   - Hybrid RRF: **86.2% Recall@5 (`84.4%` held-out), 0.772 MRR, `12.4 ms` P50** across 31 docs (1,053 pages, 4,234 child chunks, 1,031 SQLite course records).

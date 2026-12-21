@@ -439,7 +439,7 @@ def _select_seed_urls(query: str) -> List[Tuple[str, str]]:
         selected.extend(OFFICIAL_SEED_PAGES["housing"])
     if re.search(r"\b(?:part[- ]?time|student\s+job|student\s+employment|on[- ]?campus\s+job|work[- ]?study|jobs|wage|pay\s+rate)\b", q):
         selected.extend(OFFICIAL_SEED_PAGES["employment"])
-    if re.search(r"\b(?:data\s+science|seis|software\s+engineering|artificial\s+intelligence|ms\s+ai|ms\s+ds|\bds\b)\b", q):
+    if re.search(r"\b(?:data\s+science|seis|software\s+engineering|artificial\s+intelligence|ms\s+ai|m\.?s\.?\s+in\s+ai|ms\s+ds|\bds\b)\b", q):
         if re.search(r"\b(?:tuition|cost|scholarship|aid|assistantship|fee|international)\b", q):
             selected.append(OFFICIAL_SEED_PAGES["seis"][0])
             selected.append(OFFICIAL_SEED_PAGES["seis"][1])

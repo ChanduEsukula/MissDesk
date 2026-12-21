@@ -95,6 +95,31 @@ class ConversationMemory(BaseModel):
     previous_cited_sources: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class LLMTurnPlan(BaseModel):
+    standalone_query: str
+    intent: Literal[
+        "tuition_or_aid",
+        "housing",
+        "student_jobs",
+        "events_info_sessions",
+        "career_outlook_bls",
+        "course_lookup",
+        "academic_policy",
+        "admissions_prereqs",
+        "conversation_recall",
+        "draft_email",
+        "revise_draft",
+        "human_handoff",
+        "scheduling",
+        "greeting",
+    ]
+    topic_continuity: Literal["continue_narrow", "clarify_repair", "pivot"] = "pivot"
+    active_program: str = ""
+    department: str = ""
+    course_codes: List[str] = Field(default_factory=list)
+    recommended_tools: List[str] = Field(default_factory=list)
+
+
 class TurnPlan(BaseModel):
     primary_intent: str
     secondary_intents: List[str] = Field(default_factory=list)
@@ -112,6 +137,9 @@ class TurnPlan(BaseModel):
     action_risk: Literal["low", "medium", "high"] = "low"
     proposed_next_action: str = "respond"
     one_sentence_only: bool = False
+    standalone_query: str = ""
+    topic_continuity: str = "pivot"
+    planner_source: str = "deterministic"
 
 
 class EvidenceEvaluation(BaseModel):
@@ -335,7 +363,276 @@ def handle_memory_recall(
 
 
 # ==============================================================================
-# Structured Intent Decomposition & Adaptive Plan Builder (Memory-First)
+# LLM-First Structured Turn Planner (Gemini primary, deterministic fallback)
+# ==============================================================================
+VALID_DEPT_IDS = sorted(contact_directory.DEPARTMENTS_BY_ID.keys())
+
+_INTENT_TO_FACTS: Dict[str, List[str]] = {
+    "tuition_or_aid": ["tuition_or_aid"],
+    "housing": ["housing_options"],
+    "student_jobs": ["student_employment"],
+    "events_info_sessions": ["program_events"],
+    "career_outlook_bls": ["career_salary_growth"],
+    "course_lookup": ["prerequisites", "credits_or_limits"],
+    "academic_policy": ["general_information"],
+    "admissions_prereqs": ["prerequisites", "admission_or_standing"],
+    "conversation_recall": ["memory_recall"],
+    "draft_email": ["department_contact"],
+    "revise_draft": ["revise_draft"],
+    "human_handoff": ["department_contact"],
+    "scheduling": ["scheduling"],
+    "greeting": ["general_information"],
+}
+
+
+def plan_turn_with_llm(
+    message: str,
+    mem: ConversationMemory,
+    recent_messages: List[Dict[str, Any]],
+    active_draft_id: str = "",
+) -> Optional[LLMTurnPlan]:
+    """Use Gemini to produce a typo-corrected, context-aware structured TurnPlan before retrieval."""
+    if not (llm_provider.is_gemini_configured() and llm_provider.LLM_PROVIDER_MODE != "local_llama"):
+        return None
+    if FRUSTRATION_REPEAT_RE.search(message or ""):
+        return None
+
+    history_lines = []
+    for m in recent_messages[-6:]:
+        role = m.get("role", "user").upper()
+        content = re.sub(r"\s+", " ", (m.get("content") or "")).strip()[:240]
+        if content:
+            history_lines.append(f"{role}: {content}")
+    history_block = "\n".join(history_lines) if history_lines else "(new conversation)"
+
+    mem_snapshot = {
+        "active_topic": mem.active_topic,
+        "active_program": mem.intended_program,
+        "department": mem.intended_department_id,
+        "last_course_code": mem.last_course_code,
+        "topic_history": mem.topic_history[-4:],
+        "student_background": mem.student_background,
+        "active_draft_id": active_draft_id,
+    }
+
+    sys_prompt = (
+        "You are the structured intent & tool planner for MissDesk (University of St. Thomas, Minnesota).\n"
+        "Given the recent conversation, current memory state, and raw user message (which may contain typos or short elliptical follow-ups), "
+        "return ONLY a valid JSON object matching this exact schema:\n"
+        "{\n"
+        '  "standalone_query": "typo-corrected, fully self-contained question resolving all pronouns and follow-ups",\n'
+        '  "intent": one of ["tuition_or_aid","housing","student_jobs","events_info_sessions","career_outlook_bls","course_lookup","academic_policy","admissions_prereqs","conversation_recall","draft_email","revise_draft","human_handoff","scheduling","greeting"],\n'
+        '  "topic_continuity": one of ["continue_narrow","clarify_repair","pivot"],\n'
+        '  "active_program": "resolved UST program name or empty string",\n'
+        '  "department": one of ' + json.dumps(VALID_DEPT_IDS) + ',\n'
+        '  "course_codes": ["SEIS 633", ...],\n'
+        '  "recommended_tools": subset of ["live_web_mcp","policy_rag","lookup_course","fetch_bls_outlook","memory_only","revise_email_draft_in_place","human_handoff","scheduling"]\n'
+        "}\n"
+        "CRITICAL PLANNING RULES:\n"
+        "1. Fix ALL typos in standalone_query (e.g., 'tuituion'/'tuitin' -> 'tuition', 'prreqs' -> 'prerequisites', 'hw many credts' -> 'how many credits', 'grad studnts' -> 'graduate students', 'how mch per mnth' -> 'how much per month').\n"
+        "2. ELLIPTICAL NARROWING ('continue_narrow'): If the previous turn discussed tuition/housing/jobs/scholarships and the user replies 'for ms in ai?', 'for grad studnts?', 'for intl students too?', KEEP the active_topic intent (e.g. 'tuition_or_aid' or 'housing') and apply the new program/filter!\n"
+        "3. CLARIFY/REPAIR ('clarify_repair'): If the user says 'i mean tuitin' or corrects what they wanted about the current program, KEEP active_program and switch intent to the corrected topic ('tuition_or_aid').\n"
+        "4. COURSE FOLLOW-UPS: If last_course_code is set (e.g. 'SEIS 633') and user asks 'prreqs?' or 'hw many credts?', keep intent='course_lookup', course_codes=[last_course_code], recommended_tools=['lookup_course'].\n"
+        "5. EXPLICIT PIVOT ('pivot'): If user says 'actually nvm, tell me about grad housing' or switches to a brand-new topic, set topic_continuity='pivot' and drop the old topic.\n"
+        "6. TOOL SELECTION: ALWAYS include 'live_web_mcp' for tuition_or_aid, housing, student_jobs, and events_info_sessions. Include 'policy_rag' for academic_policy, admissions_prereqs, and program credit/scholarship details. Use 'fetch_bls_outlook' for US salary/job growth comparisons (never confuse BLS with Basic Life Support).\n"
+        "7. For M.S. in Artificial Intelligence, M.S. in Data Science, or Software Engineering, use department='seis'. For Mechanical Engineering, use department='engineering_grad'. For Housing, use 'housing'. For Student Jobs, use 'student_employment'. For Health/Well-Being/Immunization, use 'health_services'.\n"
+        "Return ONLY raw JSON with no markdown fences or extra text."
+    )
+    user_prompt = (
+        f"CURRENT MEMORY:\n{json.dumps(mem_snapshot)}\n\n"
+        f"RECENT CONVERSATION (last 6 turns):\n{history_block}\n\n"
+        f"RAW USER MESSAGE:\n{message}\n\n"
+        "Return ONLY valid JSON."
+    )
+    try:
+        raw, _, _ = llm_provider.generate_text(system_prompt=sys_prompt, user_prompt=user_prompt, max_tokens=260)
+        m = re.search(r"\{.*\}", raw, re.S)
+        if not m:
+            return None
+        parsed = json.loads(m.group(0))
+        # Sanitize department before Pydantic validation
+        if parsed.get("department") not in contact_directory.DEPARTMENTS_BY_ID:
+            parsed["department"] = ""
+        # Normalize course codes
+        norm_codes = []
+        for c in parsed.get("course_codes") or []:
+            cm = COURSE_CODE_FLEX_RE.search(str(c))
+            if cm:
+                norm_codes.append(f"{cm.group(1).upper()} {cm.group(2).upper()}")
+        parsed["course_codes"] = list(dict.fromkeys(norm_codes))
+        return LLMTurnPlan.model_validate(parsed)
+    except Exception:
+        return None
+
+
+def _apply_llm_plan_to_memory_and_turn_plan(
+    message: str,
+    mem: ConversationMemory,
+    llm_plan: LLMTurnPlan,
+    recent_messages: List[Dict[str, Any]],
+) -> Tuple[ConversationMemory, TurnPlan]:
+    """Merge validated LLMTurnPlan into scoped ConversationMemory and executable TurnPlan."""
+    updated = mem.model_copy(deep=True)
+    is_pivot = llm_plan.topic_continuity == "pivot" or bool(TOPIC_PIVOT_RE.search(message or ""))
+    intent = llm_plan.intent
+    sq = (llm_plan.standalone_query or message).strip()
+    sq_low = sq.lower()
+
+    # 1. Update ConversationMemory cleanly respecting topic_continuity
+    if llm_plan.topic_continuity == "continue_narrow":
+        # Keep existing active_topic if valid; update program/department
+        if not updated.active_topic:
+            updated.active_topic = intent
+    elif llm_plan.topic_continuity == "clarify_repair":
+        # Keep active_program; update active_topic to the repaired intent
+        _record_topic_transition(updated, intent, is_pivot=False)
+    else:
+        # Pivot: transition active_topic cleanly (isolating health context on pivot!)
+        _record_topic_transition(updated, intent, is_pivot=is_pivot)
+        if is_pivot and intent in ("housing", "student_jobs"):
+            updated.intended_program = ""
+            updated.prior_coursework = ""
+
+    if llm_plan.active_program:
+        if updated.intended_program and updated.intended_program != llm_plan.active_program:
+            if "Mechanical" in updated.intended_program and "Mechanical" not in llm_plan.active_program:
+                updated.prior_coursework = ""
+        updated.intended_program = llm_plan.active_program
+
+    dept_id = llm_plan.department or updated.intended_department_id or contact_directory.route_department(sq, updated.intended_program)["department"]["department_id"]
+    if intent == "housing":
+        dept_id = "housing"
+    elif intent == "student_jobs":
+        dept_id = "student_employment"
+    elif intent == "career_outlook_bls":
+        dept_id = "career_development"
+    elif dept_id not in contact_directory.DEPARTMENTS_BY_ID:
+        dept_id = "grad_admissions"
+    updated.intended_department_id = dept_id
+
+    # Preserve course codes from LLM planner or regex/memory
+    course_codes = list(llm_plan.course_codes)
+    if not course_codes:
+        course_codes = list(dict.fromkeys(f"{m.group(1).upper()} {m.group(2).upper()}" for m in COURSE_CODE_FLEX_RE.finditer(sq)))
+    if not course_codes and intent == "course_lookup" and updated.last_course_code:
+        course_codes = [updated.last_course_code]
+    if course_codes:
+        updated.last_course_code = course_codes[-1]
+        updated.last_course_prefix = course_codes[-1].split()[0]
+        updated.course_codes_discussed = list(dict.fromkeys(updated.course_codes_discussed + course_codes))[-8:]
+
+    # 2. Map intent + recommended_tools to executable TurnPlan
+    requested_facts = list(_INTENT_TO_FACTS.get(intent, ["general_information"]))
+    if intent == "housing":
+        if re.search(r"\b(?:how\s+much|cost|price|rate|per\s+month|rent|fee)\b", sq_low):
+            requested_facts = ["housing_rates"]
+        elif re.search(r"\b(?:off[- ]?campus|residency|required\s+to\s+live)\b", sq_low):
+            requested_facts = ["off_campus_residency"]
+        else:
+            requested_facts = ["housing_options"]
+    elif intent == "student_jobs":
+        requested_facts = ["student_employment_pay"] if re.search(r"\b(?:how\s+much|pay|wage|hourly|rate)\b", sq_low) else ["student_employment"]
+    elif intent == "course_lookup":
+        requested_facts = []
+        if re.search(r"\b(?:prereq|prerequisite|before\s+taking)\b", sq_low):
+            requested_facts.append("prerequisites")
+        if re.search(r"\b(?:credit|credits)\b", sq_low):
+            requested_facts.append("credits_or_limits")
+        if not requested_facts:
+            requested_facts = ["general_information"]
+    elif intent == "academic_policy":
+        if re.search(r"\b(?:non-?degree|enroll|count\s+toward|credit|credits)\b", sq_low):
+            requested_facts = ["non_degree_policy", "credits_or_limits"]
+
+    required_tools: List[str] = []
+    tool_map = {
+        "live_web_mcp": "search_university_website",
+        "policy_rag": "search_policy_documents",
+        "lookup_course": "lookup_course",
+        "fetch_bls_outlook": "fetch_bls_outlook",
+    }
+    for t in llm_plan.recommended_tools:
+        mapped = tool_map.get(t)
+        if mapped and mapped not in required_tools:
+            required_tools.append(mapped)
+
+    # Hard-enforce live MCP for live-data intents and lookup_course for course lookups
+    if intent in ("tuition_or_aid", "housing", "student_jobs", "events_info_sessions"):
+        if "search_university_website" not in required_tools:
+            required_tools.insert(0, "search_university_website")
+        if intent == "tuition_or_aid" and updated.intended_program and "search_policy_documents" not in required_tools:
+            required_tools.append("search_policy_documents")
+        if intent in ("housing", "student_jobs", "events_info_sessions"):
+            # Never pollute campus-service / event turns with unrelated graduate policy PDFs
+            required_tools = [t for t in required_tools if t != "search_policy_documents"]
+    elif intent == "course_lookup" or course_codes:
+        if "lookup_course" not in required_tools:
+            required_tools.insert(0, "lookup_course")
+        required_tools = [t for t in required_tools if t != "search_policy_documents"] or ["lookup_course"]
+    elif intent == "career_outlook_bls":
+        required_tools = ["fetch_bls_outlook"]
+    elif intent == "admissions_prereqs":
+        if "search_policy_documents" not in required_tools:
+            required_tools.append("search_policy_documents")
+        if dept_id == "engineering_grad" and "search_university_website" not in required_tools:
+            required_tools.append("search_university_website")
+    elif not required_tools and dept_id != "health_services":
+        required_tools.append("search_policy_documents")
+
+    if dept_id == "health_services" and intent not in ("housing", "tuition_or_aid"):
+        primary_intent = "campus_service_contact"
+        required_tools = ["find_department_contact"]
+        requested_facts = ["department_contact"]
+    elif intent in ("housing", "student_jobs"):
+        primary_intent = "campus_service_live"
+    elif intent == "events_info_sessions":
+        primary_intent = "program_events_live"
+    elif intent == "career_outlook_bls":
+        primary_intent = "career_comparison"
+    elif intent == "tuition_or_aid":
+        primary_intent = "tuition_or_aid_live"
+    elif intent == "course_lookup" or course_codes:
+        primary_intent = "course_lookup"
+    else:
+        primary_intent = "multi_intent_academic" if len(requested_facts) >= 2 else "academic_policy"
+
+    # Build clean relevant_conversation_context without leaking stale coursework
+    ctx_parts = []
+    if updated.intended_program:
+        ctx_parts.append(f"program={updated.intended_program}")
+    if updated.student_background and dept_id in ("engineering_grad", "seis", "grad_admissions", "career_development"):
+        ctx_parts.append(f"bg={updated.student_background}")
+    if updated.prior_coursework and ("Mechanical" in (updated.intended_program or "") or "calculus" in sq_low or intent == "admissions_prereqs"):
+        ctx_parts.append(f"prior={updated.prior_coursework}")
+
+    time_sens: Literal["stable", "time_sensitive", "mixed"] = (
+        "time_sensitive"
+        if intent in ("tuition_or_aid", "housing", "student_jobs", "events_info_sessions", "career_outlook_bls")
+        else "stable"
+    )
+
+    plan = TurnPlan(
+        primary_intent=primary_intent,
+        requested_facts=requested_facts,
+        academic_program=updated.intended_program,
+        department_id=dept_id,
+        academic_year=updated.academic_year,
+        course_codes=course_codes,
+        relevant_conversation_context="; ".join(ctx_parts),
+        time_sensitivity=time_sens,
+        required_tools=list(dict.fromkeys(required_tools)),
+        action_risk="low",
+        proposed_next_action="execute_adaptive_retrieval",
+        one_sentence_only=bool(ONE_SENTENCE_RE.search(message or "")),
+        standalone_query=sq,
+        topic_continuity=llm_plan.topic_continuity,
+        planner_source="gemini_llm_planner",
+    )
+    return updated, plan
+
+
+# ==============================================================================
+# Structured Intent Decomposition & Adaptive Plan Builder (Deterministic Fallback)
 # ==============================================================================
 def build_turn_plan(message: str, mem: ConversationMemory, recent_messages: List[Dict[str, Any]]) -> TurnPlan:
     """Memory-first intent decomposition and adaptive tool selection."""
@@ -752,17 +1049,34 @@ def run_agentic_rag_turn(
 
     with db.connect() as conn:
         mem = load_memory(conn, student, conversation_id)
-    mem = update_memory_from_user_message(mem, message)
-    plan = build_turn_plan(message, mem, recent_messages)
+
+    active_draft = email_concierge.get_latest_active_draft(student, conversation_id)
+    llm_plan = plan_turn_with_llm(
+        message=message,
+        mem=mem,
+        recent_messages=recent_messages,
+        active_draft_id=active_draft["draft_id"] if active_draft else "",
+    )
+    if llm_plan is not None:
+        # Still capture user-supplied background/coursework updates deterministically
+        mem = update_memory_from_user_message(mem, llm_plan.standalone_query or message)
+        mem, plan = _apply_llm_plan_to_memory_and_turn_plan(message, mem, llm_plan, recent_messages)
+    else:
+        mem = update_memory_from_user_message(mem, message)
+        plan = build_turn_plan(message, mem, recent_messages)
+        if not plan.standalone_query:
+            plan.standalone_query = message
+
+    effective_query = (plan.standalone_query or message).strip()
 
     trace.append(
         {
             "iteration": 1,
             "node": "intent_and_plan",
             "tool_name": "structured_turn_plan",
-            "tool_input": {"message": message[:140]},
+            "tool_input": {"message": message[:140], "standalone_query": effective_query[:160]},
             "tool_output": plan.model_dump(),
-            "observation_summary": f"Intent={plan.primary_intent}, topic={mem.active_topic or 'general'}, facts={plan.requested_facts}, tools={plan.required_tools}, program={plan.academic_program or 'unspecified'}.",
+            "observation_summary": f"[{plan.planner_source}] Intent={plan.primary_intent}, continuity={plan.topic_continuity}, topic={mem.active_topic or 'general'}, facts={plan.requested_facts}, tools={plan.required_tools}, program={plan.academic_program or 'unspecified'}.",
             "next_action_summary": "Execute adaptive retrieval.",
             "status": "ok",
         }
@@ -793,7 +1107,7 @@ def run_agentic_rag_turn(
             return f"{prog} tuition per credit scholarships assistantships international students"
         if plan.department_id == "engineering_grad" and "prerequisites" in plan.requested_facts:
             return "Mechanical Engineering graduate FAQ prerequisites calculus STEM background"
-        return f"{message} {plan.academic_program}".strip()
+        return f"{effective_query} {plan.academic_program}".strip()
 
     def _do_course_lookup() -> List[Dict[str, Any]]:
         found: List[Dict[str, Any]] = []
@@ -815,8 +1129,8 @@ def run_agentic_rag_turn(
         return found
 
     def _do_hybrid_rag(q_override: Optional[str] = None) -> List[Dict[str, Any]]:
-        scope = policy_scope.resolve(message, recent_messages)
-        q_text = q_override or scope.query(message)
+        scope = policy_scope.resolve(effective_query, recent_messages)
+        q_text = q_override or scope.query(effective_query)
         if plan.academic_program and plan.academic_program.lower() not in q_text.lower():
             q_text = f"{q_text} {plan.academic_program}"
         unit_hint = scope.program or plan.academic_program or None
@@ -1175,6 +1489,7 @@ def run_agentic_rag_turn(
     )
     user_prompt = (
         f"Student message: {message}\n"
+        f"Resolved question (with typos/context fixed): {effective_query}\n"
         f"Remembered conversation context: {plan.relevant_conversation_context or 'None'}\n"
         f"Requested facts to address: {', '.join(plan.requested_facts)}\n"
         f"Missing facts (be honest if unverified): {', '.join(ev.missing_facts) or 'None'}\n"

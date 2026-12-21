@@ -107,3 +107,86 @@ def test_mcp_seed_prioritization_and_offtopic_blocklist():
     assert any("residencelife" in u or "residence-life" in u for u in urls)
     for bad in ust_mcp_server.OFF_TOPIC_URL_FRAGMENTS:
         assert not any(bad in u for u in urls)
+
+
+def _tools_from_resp(data: dict) -> list:
+    out = []
+    for step in data.get("detailed_trace") or []:
+        t = step.get("tool_name") or ""
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+def test_llm_planner_tuition_elliptical_narrowing_and_typo_repair():
+    """Verify 'tuituion cost' -> 'for ms in ai?' AND 'tell me about ms in ai' -> 'i mean tuitin' both hit Live MCP for SEIS tuition."""
+    import llm_provider
+    if not llm_provider.is_gemini_configured():
+        return  # Live Gemini planner test runs when Gemini credentials are configured
+
+    tmp, client = _fresh_client()
+    try:
+        # Flow 1: "tuituion cost" -> "for ms in ai?"
+        c1 = client.post("/api/conversations/new", json={"student": "Chandu"}).json()["conversation_id"]
+        r1 = client.post("/chat", json={"student": "Chandu", "message": "tuituion cost", "conversation_id": c1})
+        assert r1.status_code == 200
+        assert "search_university_website" in _tools_from_resp(r1.json())
+
+        r2 = client.post("/chat", json={"student": "Chandu", "message": "for ms in ai?", "conversation_id": c1})
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert "search_university_website" in _tools_from_resp(d2)
+        assert (d2.get("recommended_department") or {}).get("department_id") == "seis"
+        assert "1,390" in d2["reply"] or "tuition" in d2["reply"].lower()
+
+        # Flow 2: "tell me about ms in ai" -> "i mean tuitin"
+        c2 = client.post("/api/conversations/new", json={"student": "Maya"}).json()["conversation_id"]
+        r3 = client.post("/chat", json={"student": "Maya", "message": "tell me about ms in ai", "conversation_id": c2})
+        assert r3.status_code == 200
+        r4 = client.post("/chat", json={"student": "Maya", "message": "i mean tuitin", "conversation_id": c2})
+        assert r4.status_code == 200
+        d4 = r4.json()
+        assert "search_university_website" in _tools_from_resp(d4)
+        assert (d4.get("recommended_department") or {}).get("department_id") == "seis"
+        assert "1,390" in d4["reply"] or "41,700" in d4["reply"]
+    finally:
+        tmp.cleanup()
+
+
+def test_llm_planner_housing_and_course_lookup_typos():
+    """Verify 'housing' -> 'for grad studnts?' -> 'how mch per mnth' AND 'whats seis 633' -> 'prreqs?' -> 'hw many credts?'."""
+    import llm_provider
+    if not llm_provider.is_gemini_configured():
+        return
+
+    tmp, client = _fresh_client()
+    try:
+        # Flow 3: Housing typo continuity
+        c1 = client.post("/api/conversations/new", json={"student": "Chandu"}).json()["conversation_id"]
+        for msg in ("housing", "for grad studnts?", "how mch per mnth"):
+            r = client.post("/chat", json={"student": "Chandu", "message": msg, "conversation_id": c1})
+            assert r.status_code == 200
+            d = r.json()
+            assert (d.get("recommended_department") or {}).get("department_id") == "housing"
+            assert "search_university_website" in _tools_from_resp(d)
+
+        # Flow 4: SEIS 633 SQLite course lookup across typos
+        c2 = client.post("/api/conversations/new", json={"student": "Alex"}).json()["conversation_id"]
+        r1 = client.post("/chat", json={"student": "Alex", "message": "whats seis 633", "conversation_id": c2})
+        assert r1.status_code == 200
+        assert "lookup_course" in _tools_from_resp(r1.json())
+        assert r1.json()["evidence_status"] == "source_backed"
+
+        r2 = client.post("/chat", json={"student": "Alex", "message": "prreqs?", "conversation_id": c2})
+        assert r2.status_code == 200
+        assert "lookup_course" in _tools_from_resp(r2.json())
+        assert r2.json()["evidence_status"] == "source_backed"
+        assert "no prerequisite" in r2.json()["reply"].lower() or "none" in r2.json()["reply"].lower()
+
+        r3 = client.post("/chat", json={"student": "Alex", "message": "hw many credts?", "conversation_id": c2})
+        assert r3.status_code == 200
+        assert "lookup_course" in _tools_from_resp(r3.json())
+        assert r3.json()["evidence_status"] == "source_backed"
+        assert "3" in r3.json()["reply"]
+    finally:
+        tmp.cleanup()
