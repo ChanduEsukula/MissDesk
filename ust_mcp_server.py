@@ -814,6 +814,8 @@ BLS_OOH_PAGES: Dict[str, Tuple[str, str]] = {
     "data_science": ("Data Scientists (BLS OOH)", "https://www.bls.gov/ooh/math/data-scientists.htm"),
     "mechanical_engineering": ("Mechanical Engineers (BLS OOH)", "https://www.bls.gov/ooh/architecture-and-engineering/mechanical-engineers.htm"),
     "software_engineering": ("Software Developers (BLS OOH)", "https://www.bls.gov/ooh/computer-and-information-technology/software-developers.htm"),
+    "business": ("Management Analysts (BLS OOH)", "https://www.bls.gov/ooh/business-and-financial/management-analysts.htm"),
+    "nursing": ("Registered Nurses (BLS OOH)", "https://www.bls.gov/ooh/healthcare/registered-nurses.htm"),
 }
 
 

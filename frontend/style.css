@@ -720,7 +720,7 @@ mark {
   font-size: 13px;
   color: var(--green);
 }
-.cite span {
+.cite .cite-tip {
   display: none;
   position: absolute;
   width: min(300px, 74vw);
@@ -728,12 +728,14 @@ mark {
   border-radius: 16px;
   bottom: 100%;
   left: 0;
-  padding: 18px;
+  padding: 14px;
   box-shadow: var(--shadow);
   text-align: left;
-  z-index: 3;
+  z-index: 5;
+  color: var(--ink);
+  font-weight: 400;
 }
-.cite:is(:hover, :focus-visible) span {
+.cite:is(:hover, :focus-visible) .cite-tip {
   display: block;
   animation: appear var(--medium);
 }
@@ -1914,9 +1916,12 @@ button:active:not(:disabled),
   font-variant-numeric: tabular-nums;
 }
 
-/* Unified symmetrical chat column (800px centered) + hide floating scrollbar artifact */
+/* Unified symmetrical chat column (820px centered) + remove harsh floating scrollbar */
 .content {
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.content::-webkit-scrollbar {
+  display: none;
 }
 .view.chat {
   max-width: 820px;
@@ -1932,19 +1937,23 @@ button:active:not(:disabled),
   box-sizing: border-box;
 }
 
-/* Compact Live Telemetry & Governance Bar at top of Assistant view */
+/* Compact Live Telemetry & Governance Bar pinned at top of Assistant view */
 .telemetry-bar {
+  max-width: 820px;
+  width: calc(100% - 2rem);
+  margin: 0.45rem auto 0.5rem auto;
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.5rem 0.7rem;
-  margin-bottom: 0.9rem;
+  padding: 0.48rem 0.7rem;
   border: 1px solid var(--rim);
   border-radius: 16px;
-  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
   backdrop-filter: blur(12px);
   box-shadow: var(--shadow);
+  z-index: 4;
 }
 .tel-pill {
   display: inline-flex;
@@ -2050,11 +2059,42 @@ button:active:not(:disabled),
   color: var(--ink);
 }
 .cite-title {
+  font-style: normal;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
   font-size: 0.8rem;
+  color: var(--ink);
+}
+
+/* Proactive consultative follow-up chips */
+.followup-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.65rem 0 0.45rem 0;
+}
+.followup-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.34rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #0f766e 38%, var(--rim));
+  background: color-mix(in srgb, #0f766e 8%, var(--paper));
+  color: var(--ink);
+  font-size: 0.79rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.followup-chip:hover:not(:disabled) {
+  border-color: #0f766e;
+  background: color-mix(in srgb, #0f766e 15%, var(--paper));
+}
+.followup-chip svg {
+  width: 13px;
+  height: 13px;
 }
 
 /* Sleek department bar & balanced card footer actions */

@@ -728,70 +728,70 @@ function Session({
             </div>
           )}
         </div>
+        {page === 0 && (
+          <div className="telemetry-bar" aria-label="Live compute and governance telemetry">
+            <span className="tel-pill">
+              <span className="tel-dot" />
+              <strong>
+                {status.llm_provider === "gemini"
+                  ? `${status.llm_model || "gemini-helium"} · Local Fallback Ready`
+                  : "Llama 3.2 3B (Local)"}
+              </strong>
+            </span>
+            <span className="tel-pill num">
+              Tokens:{" "}
+              <strong>
+                {(telemetry.compute_summary?.total_tokens || 0).toLocaleString()}
+              </strong>
+              <small>
+                ({(telemetry.compute_summary?.total_prompt_tokens || 0).toLocaleString()} in /{" "}
+                {(telemetry.compute_summary?.total_completion_tokens || 0).toLocaleString()} out)
+              </small>
+            </span>
+            <span className="tel-pill num">
+              Est. Cost:{" "}
+              <strong>
+                ${Number(telemetry.compute_summary?.estimated_total_cost_usd || 0).toFixed(4)}
+              </strong>
+            </span>
+            <span className="tel-pill num">
+              Latency:{" "}
+              <strong>
+                {telemetry.runs?.[0]?.latency_ms
+                  ? `${(telemetry.runs[0].latency_ms / 1000).toFixed(1)}s`
+                  : "—"}
+              </strong>
+              <small>
+                · avg{" "}
+                {telemetry.compute_summary?.avg_latency_ms
+                  ? `${(telemetry.compute_summary.avg_latency_ms / 1000).toFixed(1)}s`
+                  : "—"}
+              </small>
+            </span>
+            <button
+              type="button"
+              className="tel-pill tel-gov"
+              onClick={() => go(6)}
+              title="Open AI Governance dashboard"
+            >
+              <ShieldCheck />
+              <span>
+                Guardrails Active ·{" "}
+                {telemetry.governance_summary?.test_mode !== false
+                  ? "Test Mode"
+                  : telemetry.governance_summary?.demo_safe_recipient_configured
+                    ? "Safe Live Gmail"
+                    : "Live Mode"}
+              </span>
+            </button>
+          </div>
+        )}
         <main ref={content} className="content">
           <div key={page} className={"view " + (!page ? "chat" : "sheet")}>
             {page > 0 && (
               <>
                 <h1>{pages[page]}</h1>
               </>
-            )}
-            {page === 0 && (
-              <div className="telemetry-bar" aria-label="Live compute and governance telemetry">
-                <span className="tel-pill">
-                  <span className="tel-dot" />
-                  <strong>
-                    {status.llm_provider === "gemini"
-                      ? `${status.llm_model || "gemini-helium"} · Local Fallback Ready`
-                      : "Llama 3.2 3B (Local)"}
-                  </strong>
-                </span>
-                <span className="tel-pill num">
-                  Tokens:{" "}
-                  <strong>
-                    {(telemetry.compute_summary?.total_tokens || 0).toLocaleString()}
-                  </strong>
-                  <small>
-                    ({(telemetry.compute_summary?.total_prompt_tokens || 0).toLocaleString()} in /{" "}
-                    {(telemetry.compute_summary?.total_completion_tokens || 0).toLocaleString()} out)
-                  </small>
-                </span>
-                <span className="tel-pill num">
-                  Est. Cost:{" "}
-                  <strong>
-                    ${Number(telemetry.compute_summary?.estimated_total_cost_usd || 0).toFixed(4)}
-                  </strong>
-                </span>
-                <span className="tel-pill num">
-                  Latency:{" "}
-                  <strong>
-                    {telemetry.runs?.[0]?.latency_ms
-                      ? `${(telemetry.runs[0].latency_ms / 1000).toFixed(1)}s`
-                      : "—"}
-                  </strong>
-                  <small>
-                    · avg{" "}
-                    {telemetry.compute_summary?.avg_latency_ms
-                      ? `${(telemetry.compute_summary.avg_latency_ms / 1000).toFixed(1)}s`
-                      : "—"}
-                  </small>
-                </span>
-                <button
-                  type="button"
-                  className="tel-pill tel-gov"
-                  onClick={() => go(6)}
-                  title="Open AI Governance dashboard"
-                >
-                  <ShieldCheck />
-                  <span>
-                    Guardrails Active ·{" "}
-                    {telemetry.governance_summary?.test_mode !== false
-                      ? "Test Mode"
-                      : telemetry.governance_summary?.demo_safe_recipient_configured
-                        ? "Safe Live Gmail"
-                        : "Live Mode"}
-                  </span>
-                </button>
-              </div>
             )}
             {page === 0 &&
               (!messages.length ? (
@@ -912,8 +912,10 @@ function Session({
                                     : "PDF";
                               return (
                                 <button
+                                  type="button"
                                   className="cite"
                                   key={j}
+                                  title={c.excerpt || c.title}
                                   onClick={() =>
                                     show({
                                       sources: meta.citations,
@@ -922,18 +924,33 @@ function Session({
                                     })
                                   }
                                 >
-                                  <span className="cite-head">
-                                    <span className="cite-badge">{badge}</span>
-                                    <span className="cite-title">
+                                  <div className="cite-head">
+                                    <b className="cite-badge">{badge}</b>
+                                    <em className="cite-title">
                                       [{j + 1}]{" "}
-                                      {c.human_label ||
-                                        `${c.title} · Page ${c.page_start}`}
-                                    </span>
-                                  </span>
-                                  <span>{c.excerpt}</span>
+                                      {(c.human_label ||
+                                        `${c.title} · Page ${c.page_start}`).replace(/\s+/g, " ").trim()}
+                                    </em>
+                                  </div>
+                                  <span className="cite-tip">{c.excerpt}</span>
                                 </button>
                               );
                             })}
+                          </div>
+                        )}
+                        {meta.followup_chips?.length > 0 && (
+                          <div className="followup-chips" aria-label="Suggested next questions">
+                            {meta.followup_chips.map((fc: Data, k: number) => (
+                              <button
+                                key={k}
+                                type="button"
+                                className="followup-chip"
+                                disabled={!!busy}
+                                onClick={() => ask(fc.prompt)}
+                              >
+                                {fc.label} <ArrowUpRight />
+                              </button>
+                            ))}
                           </div>
                         )}
                         {meta.recommended_department && (

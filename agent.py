@@ -47,6 +47,7 @@ class AgentState(TypedDict):
     progress_stage: str
     recommended_department: Optional[Dict[str, Any]]
     contextual_actions: List[Dict[str, Any]]
+    followup_chips: List[Dict[str, str]]
     email_draft: Optional[Dict[str, Any]]
     escalation_case: Optional[Dict[str, Any]]
     mcp_verified_urls: List[Dict[str, Any]]
@@ -669,6 +670,7 @@ def observe_and_guard(state: AgentState) -> Dict[str, Any]:
                 "citations": ar["citations"],
                 "recommended_department": ar["recommended_department"],
                 "actions": ar["actions"],
+                "followup_chips": ar.get("followup_chips") or [],
                 "mcp_verified_urls": ar["mcp_verified_urls"],
                 "progress_stage": "Adaptive & Corrective RAG completed",
                 "extra_trace": ar["trace"],
@@ -735,6 +737,7 @@ def observe_and_guard(state: AgentState) -> Dict[str, Any]:
             "evidence_status": direct_res.get("evidence_status"),
             "recommended_department": direct_res.get("recommended_department"),
             "contextual_actions": direct_res.get("actions") or [],
+            "followup_chips": direct_res.get("followup_chips") or [],
             "email_draft": direct_res.get("email_draft"),
             "escalation_case": direct_res.get("escalation_case"),
             "mcp_verified_urls": direct_res.get("mcp_verified_urls") or [],
@@ -1303,6 +1306,7 @@ def finalize(state: AgentState) -> Dict[str, Any]:
             "progress_stage": state.get("progress_stage", ""),
             "recommended_department": state.get("recommended_department"),
             "actions": state.get("contextual_actions") or [],
+            "followup_chips": state.get("followup_chips") or [],
             "mcp_verified_urls": state.get("mcp_verified_urls") or [],
             "email_draft": state.get("email_draft"),
             "escalation_case": state.get("escalation_case"),
@@ -1422,6 +1426,7 @@ def run_agent_turn(
         "progress_stage": "",
         "recommended_department": None,
         "contextual_actions": [],
+        "followup_chips": [],
         "email_draft": None,
         "escalation_case": None,
         "mcp_verified_urls": [],
@@ -1473,6 +1478,7 @@ def run_agent_turn(
         "progress_stage": final_state.get("progress_stage", ""),
         "recommended_department": final_state.get("recommended_department"),
         "actions": final_state.get("contextual_actions") or [],
+        "followup_chips": final_state.get("followup_chips") or [],
         "email_draft": final_state.get("email_draft"),
         "escalation_case": final_state.get("escalation_case"),
         "mcp_verified_urls": final_state.get("mcp_verified_urls") or [],

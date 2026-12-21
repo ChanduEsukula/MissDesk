@@ -95,6 +95,42 @@ class ConversationMemory(BaseModel):
     previous_cited_sources: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+EXPLORATORY_PROGRAM_RE = re.compile(
+    r"\b(?:good\s+(?:course|program|degree|choice|fit|option)|worth\s+it|tell\s+me\s+about|overview\s+of|should\s+i\s+(?:do|study|take|pursue)|how\s+is\s+the|is\s+(?:the\s+)?(?:ms|m\.?s\.?|mba|master)\b.{0,40}\b(?:good|worth|strong))\b",
+    re.I,
+)
+
+
+def _program_to_bls_keys(program: str, query: str = "") -> List[str]:
+    """Map an active UST program to relevant public BLS Occupational Outlook Handbook keys."""
+    hay = f"{program or ''} {query or ''}".lower()
+    keys: List[str] = []
+    if re.search(r"\b(?:data\s+science|artificial\s+intelligence|ms\s+ai|m\.?s\.?\s+in\s+ai|ms\s+ds)\b", hay):
+        keys.append("data_science")
+    if re.search(r"\b(?:software\s+engineering|seis)\b", hay) and "data_science" not in keys:
+        keys.append("software_engineering")
+    if re.search(r"\b(?:mechanical\s+engineering|mech\s+eng|msme)\b", hay):
+        keys.append("mechanical_engineering")
+    if re.search(r"\b(?:mba|business\s+analytics|opus\s+college)\b", hay):
+        keys.append("business")
+    if re.search(r"\b(?:nursing|msn)\b", hay):
+        keys.append("nursing")
+    return keys[:2]
+
+
+def _build_proactive_followup_chips(plan: "TurnPlan", dept: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Generate 3 tailored one-click proactive follow-up chips for exploratory & program turns."""
+    prog = plan.academic_program
+    if not prog:
+        return []
+    chips = [
+        {"label": "Check tuition & ROI", "prompt": f"How much would the entire {prog} cost, and are there scholarships or assistantships?"},
+        {"label": "Upcoming info sessions", "prompt": f"Are there any upcoming info sessions for {prog}?"},
+        {"label": "Curriculum & prerequisites", "prompt": f"What are the required courses and prerequisites for {prog}?"},
+    ]
+    return chips
+
+
 class LLMTurnPlan(BaseModel):
     standalone_query: str
     intent: Literal[
@@ -545,6 +581,8 @@ def _apply_llm_plan_to_memory_and_turn_plan(
     elif intent == "academic_policy":
         if re.search(r"\b(?:non-?degree|enroll|count\s+toward|credit|credits)\b", sq_low):
             requested_facts = ["non_degree_policy", "credits_or_limits"]
+        elif updated.intended_program and EXPLORATORY_PROGRAM_RE.search(message or sq):
+            requested_facts = ["program_overview"]
 
     required_tools: List[str] = []
     tool_map = {
@@ -588,10 +626,30 @@ def _apply_llm_plan_to_memory_and_turn_plan(
     elif not required_tools and dept_id != "health_services":
         required_tools.append("search_policy_documents")
 
+    is_exploratory_program = bool(
+        updated.intended_program
+        and intent in ("academic_policy", "admissions_prereqs", "career_outlook_bls")
+        and EXPLORATORY_PROGRAM_RE.search(message or sq)
+        and not CAREER_PAY_RE.search(message or "")
+        and not re.search(r"\b(?:tuition|cost|scholarship|deadline|non-?degree|prereq|calculus)\b", (message or "").lower())
+    )
+    if is_exploratory_program:
+        requested_facts = ["program_overview"]
+        if dept_id == "career_development":
+            dept_id = contact_directory.route_department(updated.intended_program)["department"]["department_id"]
+            updated.intended_department_id = dept_id
+        for t in ("search_policy_documents", "search_university_website"):
+            if t not in required_tools:
+                required_tools.append(t)
+        if _program_to_bls_keys(updated.intended_program, sq) and "fetch_bls_outlook" not in required_tools:
+            required_tools.append("fetch_bls_outlook")
+
     if dept_id == "health_services" and intent not in ("housing", "tuition_or_aid"):
         primary_intent = "campus_service_contact"
         required_tools = ["find_department_contact"]
         requested_facts = ["department_contact"]
+    elif is_exploratory_program:
+        primary_intent = "exploratory_program_advisor"
     elif intent in ("housing", "student_jobs"):
         primary_intent = "campus_service_live"
     elif intent == "events_info_sessions":
@@ -997,7 +1055,7 @@ def evaluate_evidence_sufficiency(
                 missing.append("application_deadlines")
         elif fact == "department_contact":
             verified.append("verified_department_contact")
-        elif fact in ("admission_or_standing", "non_degree_policy", "general_information", "clarify_prior_distinction"):
+        elif fact in ("admission_or_standing", "non_degree_policy", "general_information", "program_overview", "clarify_prior_distinction"):
             if rag_passages or course_records or mcp_results or fact == "clarify_prior_distinction":
                 verified.append(fact)
             else:
@@ -1210,9 +1268,15 @@ def run_agentic_rag_turn(
     def _do_bls_outlook() -> List[Dict[str, Any]]:
         if not allow_live_mcp:
             return []
+        keys = (
+            ["mechanical_engineering", "data_science"]
+            if plan.primary_intent == "career_comparison"
+            else (_program_to_bls_keys(plan.academic_program, effective_query) or ["data_science"])
+        )
         out = []
-        for key in ("mechanical_engineering", "data_science"):
+        for key in keys:
             r = ust_mcp_server.fetch_bls_occupation_outlook(key)
+            r["_is_bls"] = True
             out.append(r)
         return out
 
@@ -1432,8 +1496,8 @@ def run_agentic_rag_turn(
 
     # Place verified Live Website MCP citations BEFORE local RAG passages so live tuition/housing/events chips are never sliced off!
     mcp_citations: List[Dict[str, Any]] = []
-    for i, m in enumerate(mcp_results[:3]):
-        if plan.primary_intent == "career_comparison":
+    for i, m in enumerate(mcp_results[:4]):
+        if m.get("_is_bls") or plan.primary_intent == "career_comparison":
             if m.get("status") == "ok":
                 evidence_blocks.append(
                     f"[VERIFIED BLS OOH] {m.get('label')} ({m.get('url')}): "
@@ -1455,7 +1519,7 @@ def run_agentic_rag_turn(
                         "human_label": f"{m.get('label', 'BLS OOH')} · Live Website",
                     }
                 )
-            else:
+            elif plan.primary_intent == "career_comparison":
                 evidence_blocks.append(f"[BLS OOH UNAVAILABLE] {m.get('label')}: {m.get('reason')} ({m.get('url')})")
         elif m.get("excerpt"):
             mcp_citations.append(
@@ -1514,6 +1578,13 @@ def run_agentic_rag_turn(
         extra_rules += "\nHOUSING RATES RULE: Report Residence Life semester/academic-year rates from the verified webpage/PDF. If giving a monthly estimate, explicitly label it an estimate and note that exact monthly cost depends on the room type and contract length."
     if plan.department_id == "student_employment":
         extra_rules += "\nSTUDENT EMPLOYMENT RULE: Mention the University of St. Thomas Student Employment / Jobs page (https://www.stthomas.edu/jobs/ and https://www.stthomas.edu/financialaid/student-employment/). Do not fabricate current job openings or hourly wages if not listed in the verified text."
+    if plan.primary_intent == "exploratory_program_advisor":
+        extra_rules += (
+            "\nCONSULTATIVE ADMISSIONS ADVISOR MODE: The student is exploring whether this program is a strong fit. "
+            "Give a warm, consultative 3-4 sentence overview combining: (1) verified UST program strengths/structure (credits, hands-on focus, flexibility), "
+            "(2) the verified U.S. BLS median annual wage & 10-year job growth outlook if present in VERIFIED BLS OOH (without guaranteeing outcomes), and "
+            "(3) one engaging question about their background or goals. Do NOT hedge about prerequisites or missing details the student did not ask for."
+        )
     if plan.primary_intent == "course_lookup" and course_records:
         extra_rules += (
             "\nEXACT COURSE LOOKUP RULE: Answer concisely in 1-2 sentences ONLY about the matched course(s) from the VERIFIED COURSE RECORD. "
@@ -1589,6 +1660,8 @@ def run_agentic_rag_turn(
     # Exact SQLite course lookup hits that satisfy all requested facts are ALWAYS `source_backed`!
     if course_records and not ev.missing_facts:
         evidence_status = "source_backed"
+    elif plan.primary_intent == "exploratory_program_advisor" and citations:
+        evidence_status = "source_backed"
     elif plan.primary_intent == "campus_service_contact":
         evidence_status = "source_backed"
     elif plan.primary_intent == "career_comparison":
@@ -1644,6 +1717,7 @@ def run_agentic_rag_turn(
             include_schedule=plan.department_id not in ("health_services", "housing", "student_employment"),
             include_escalate=evidence_status != "source_backed",
         ),
+        "followup_chips": _build_proactive_followup_chips(plan, dept) if plan.primary_intent in ("exploratory_program_advisor", "tuition_or_aid_live", "academic_policy") else [],
         "plan": plan.model_dump(),
         "evidence_evaluation": ev.model_dump(),
         "course_records": course_records,
