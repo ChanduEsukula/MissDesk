@@ -106,31 +106,72 @@ def validate_authorized_recipient(to_email: str) -> Tuple[bool, str, Optional[Di
 
 
 def _strip_meta_email_commands(text: str) -> str:
-    """Remove chat meta-instructions like 'Please draft an email to them, do not send it.' from inquiry text."""
+    """Remove chat meta-instructions like 'Please draft an email to them, do not send it.' and leading greetings only."""
     cleaned = re.sub(
-        r"\b(?:please\s+)?(?:draft|write|compose|prepare)\s+(?:an?\s+)?email(?:\s+to\s+them|\s+for\s+me)?[,.]?\s*(?:but\s+)?(?:do\s+not\s+send(?:\s+it)?|don'?t\s+send(?:\s+it)?)?[.!]?",
+        r"^\s*(?:hey+|hi+|hello+|thanks?(?:\s+you)?|ok(?:ay)?|actually\s+nvm|nvm|never\s*mind)[!.,\s]+",
         "",
         text or "",
         flags=re.I,
     )
-    cleaned = re.sub(r"\b(?:can\s+you\s+contact\s+someone\s+about\s+this|who\s+should\s+i\s+contact)[.?!]*", "", cleaned, flags=re.I)
+    cleaned = re.sub(
+        r"\b(?:please\s+|pls\s+)?(?:draft|write|compose|prepare)\s+(?:an?\s+)?email(?:\s+pls|\s+please)?(?:\s+to\s+(?:them|the\s+appropriate\s+department))?(?:\s+for\s+me)?[,.]?\s*(?:but\s+)?(?:do\s+not\s+send(?:\s+it)?|don'?t\s+send(?:\s+it)?)?[.!]?",
+        "",
+        cleaned,
+        flags=re.I,
+    )
+    cleaned = re.sub(r"\b(?:do\s+not\s+send(?:\s+it)?|don'?t\s+send(?:\s+it)?|make\s+it\s+shorter|make\s+it\s+more\s+(?:professional|detailed))\b[.!]?", "", cleaned, flags=re.I)
+    cleaned = re.sub(r"\b(?:can\s+you\s+contact\s+someone\s+about\s+this|can\s+i\s+talk\s+to\s+someone|who\s+should\s+i\s+contact)[.?!]*", "", cleaned, flags=re.I)
     return re.sub(r"\s+", " ", cleaned).strip(" ,.-")
 
 
-def _summarize_conversation_points(messages: List[Dict[str, Any]], current_message: str = "") -> Dict[str, Any]:
-    """Extract concise, factual user questions and verified sources from conversation history + current turn."""
-    user_msgs = [m["content"].strip() for m in messages if m.get("role") == "user" and m.get("content", "").strip()]
+HEALTH_SENSITIVE_RE = re.compile(
+    r"\b(?:immunization|vaccine|clinic|well-?being|health\s+services|medical|doctor|counseling\s+center)\b",
+    re.I,
+)
+TOPIC_PIVOT_RE = re.compile(
+    r"\b(?:actually\s+nvm|never\s*mind|nvm|forget\s+that|instead\s*,?\s*tell\s+me\s+about|switch\s+to)\b",
+    re.I,
+)
+
+
+def _filter_messages_after_pivot(messages: List[Dict[str, Any]], department_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Drop messages from before an explicit topic pivot AND exclude unrelated health context from non-health handoffs."""
+    # Find the last explicit topic pivot in user messages
+    pivot_idx = 0
+    for idx, m in enumerate(messages):
+        if m.get("role") == "user" and TOPIC_PIVOT_RE.search(m.get("content", "")):
+            pivot_idx = idx
+    sliced = messages[pivot_idx:]
+    if department_id and department_id != "health_services":
+        filtered = []
+        for m in sliced:
+            content = m.get("content", "")
+            if HEALTH_SENSITIVE_RE.search(content):
+                continue
+            filtered.append(m)
+        return filtered
+    return sliced
+
+
+def _summarize_conversation_points(
+    messages: List[Dict[str, Any]],
+    current_message: str = "",
+    department_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Extract concise, factual user questions and verified sources from active-topic conversation history."""
+    scoped_msgs = _filter_messages_after_pivot(messages, department_id=department_id)
+    user_msgs = [m["content"].strip() for m in scoped_msgs if m.get("role") == "user" and m.get("content", "").strip()]
     if current_message and current_message.strip() and (not user_msgs or user_msgs[-1] != current_message.strip()):
         user_msgs.append(current_message.strip())
     substantive = []
     for u in user_msgs:
         s = _strip_meta_email_commands(u)
-        if s and len(s) >= 6 and not re.match(r"^(?:thanks?|thank\s+you|hi+|hello+|hey+|ok|okay)\b", s, re.I):
+        if s and len(s) >= 6:
             substantive.append(s)
     core_questions = substantive[-4:] if substantive else ["General University of St. Thomas inquiry"]
     sources: List[Dict[str, str]] = []
     seen_urls = set()
-    for m in messages:
+    for m in scoped_msgs:
         if m.get("role") != "assistant":
             continue
         meta = m.get("metadata") or {}
@@ -215,6 +256,111 @@ def _compose_email_body(
     return subject, body
 
 
+def _rewrite_existing_draft(
+    current_subject: str,
+    current_body: str,
+    dept_name: str,
+    instruction: str,
+    tone: str = "standard",
+) -> Tuple[str, str]:
+    """Revise an existing draft in place from its current text while preserving recipient, program, and meaning."""
+    tone_desc = {
+        "shorter": "concise and noticeably shorter (2-3 brief sentences max, keeping all core questions and program name)",
+        "more_professional": "formal, polished, and respectful",
+        "more_detailed": "clear and slightly more detailed with clean bullet points",
+        "standard": "warm, clear, and concise",
+    }.get(tone, "warm, clear, and concise")
+    try:
+        sys_p = (
+            "You are MissDesk's AI Email Concierge for the University of St. Thomas (Minnesota). "
+            "Revise the EXISTING email draft below according to the student's instruction.\n"
+            "STRICT RULES:\n"
+            "- Output ONLY valid JSON: {\"subject\": \"...\", \"body\": \"...\"}.\n"
+            "- Preserve the exact program name, recipient department, student questions, sign-off, and Reply-To.\n"
+            "- Do NOT change the meaning of any question or invent new facts.\n"
+            "- Never include chat meta-commands like 'make it shorter' or 'don't send it'.\n"
+            f"- Style target: {tone_desc}."
+        )
+        u_p = (
+            f"Department: {dept_name}\n"
+            f"Student revision instruction: {instruction}\n"
+            f"CURRENT SUBJECT: {current_subject}\n"
+            f"CURRENT BODY:\n{current_body}\n\n"
+            "Return ONLY valid JSON: {\"subject\": \"...\", \"body\": \"...\"}."
+        )
+        raw, _, _ = llm_provider.generate_text(system_prompt=sys_p, user_prompt=u_p, max_tokens=280)
+        m = re.search(r"\{.*\}", raw, re.S)
+        if m:
+            parsed = json.loads(m.group(0))
+            subj = re.sub(r"[\r\n]+", " ", str(parsed.get("subject") or current_subject)).strip()[:120]
+            body = str(parsed.get("body") or "").strip()
+            if subj and body and body != current_body:
+                return subj, body
+    except Exception:
+        pass
+    # Deterministic safe fallback if LLM is unavailable: shorten paragraphs cleanly
+    lines = [ln.strip() for ln in current_body.splitlines() if ln.strip()]
+    if tone == "shorter" and len(lines) > 4:
+        short_body = "\n\n".join([lines[0], lines[1][:220].rstrip(".") + ".", "\n".join(lines[-2:])])
+        return current_subject, short_body
+    return current_subject, current_body
+
+
+def get_latest_active_draft(student: str, conversation_id: str) -> Optional[Dict[str, Any]]:
+    """Return the latest unsent email draft for this student and conversation (strictly scoped)."""
+    with db.connect() as conn:
+        ensure_tables(conn)
+        row = conn.execute(
+            """
+            SELECT * FROM email_drafts
+            WHERE student = ? AND conversation_id = ?
+              AND status NOT IN ('sent', 'simulated_test_mode')
+            ORDER BY updated_at DESC LIMIT 1
+            """,
+            (student, conversation_id),
+        ).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    d["department"] = contact_directory.get_department(d["department_id"])
+    return d
+
+
+def revise_email_draft_in_place(
+    student: str,
+    draft_id: str,
+    instruction: str,
+    tone: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Revise an existing unsent draft in place, recompute its SHA-256 hash, and keep it unsent."""
+    with db.connect() as conn:
+        ensure_tables(conn)
+        row = conn.execute("SELECT * FROM email_drafts WHERE draft_id = ?", (draft_id,)).fetchone()
+        if not row:
+            raise ValueError("Email draft not found.")
+        d = dict(row)
+        if d["student"] != student:
+            raise PermissionError("Unauthorized: cannot revise another student's email draft.")
+        if d["status"] in ("sent", "simulated_test_mode"):
+            raise ValueError("This email has already been sent and cannot be edited.")
+
+    eff_tone = tone or ("shorter" if re.search(r"\b(?:shorter|brief|concise|condense)\b", instruction, re.I) else d["tone"])
+    new_subject, new_body = _rewrite_existing_draft(
+        current_subject=d["subject"],
+        current_body=d["body"],
+        dept_name=d["department_name"],
+        instruction=instruction,
+        tone=eff_tone,
+    )
+    return update_email_draft(
+        student=student,
+        draft_id=draft_id,
+        subject=new_subject,
+        body=new_body,
+        tone=eff_tone,
+    )
+
+
 def create_email_draft(
     student: str,
     conversation_id: str,
@@ -231,7 +377,7 @@ def create_email_draft(
         if conv and conv["student"] != student:
             raise PermissionError("Cannot draft an email from another student's conversation.")
         messages = db.get_full_conversation_messages(conn, conversation_id, student) if conv else []
-        summary = _summarize_conversation_points(messages, current_message=current_message)
+        summary = _summarize_conversation_points(messages, current_message=current_message, department_id=department_id)
 
         if department_id:
             dept = contact_directory.get_department(department_id) or contact_directory.DEPARTMENTS_BY_ID["grad_admissions"]
@@ -359,11 +505,12 @@ def update_email_draft(
         new_body = body if body is not None else d["body"]
 
         if tone and tone != d["tone"] and subject is None and body is None:
-            profile = db.get_student(conn, student)
-            messages = db.get_full_conversation_messages(conn, d["conversation_id"], student)
-            summary = _summarize_conversation_points(messages)
-            new_subject, new_body = _compose_email_body(
-                profile["full_name"], profile["email"], new_dept_name, summary, tone=tone
+            new_subject, new_body = _rewrite_existing_draft(
+                current_subject=d["subject"],
+                current_body=d["body"],
+                dept_name=new_dept_name,
+                instruction=f"Rewrite with tone: {tone}",
+                tone=tone,
             )
 
         if new_to:
@@ -607,7 +754,7 @@ def create_escalation_case(
         if conv and conv["student"] != student:
             raise PermissionError("Unauthorized: cannot escalate another student's conversation.")
         messages = db.get_full_conversation_messages(conn, conversation_id, student) if conv else []
-        summary = _summarize_conversation_points(messages)
+        summary = _summarize_conversation_points(messages, department_id=department_id)
 
         if department_id:
             dept = contact_directory.get_department(department_id) or contact_directory.DEPARTMENTS_BY_ID["grad_admissions"]
@@ -616,9 +763,10 @@ def create_escalation_case(
                 f"{reason} {summary['latest_question']}", " ".join(summary["core_questions"])
             )["department"]
 
+        scoped_msgs = _filter_messages_after_pivot(messages, department_id=dept["department_id"])
         confirmed = [
             m["content"][:220]
-            for m in messages
+            for m in scoped_msgs
             if m.get("role") == "assistant" and (m.get("metadata") or {}).get("evidence_status") == "source_backed"
         ][-3:]
         unresolved = summary["core_questions"][-3:]

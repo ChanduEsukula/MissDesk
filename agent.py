@@ -594,8 +594,16 @@ def observe_and_guard(state: AgentState) -> Dict[str, Any]:
     # time-sensitive live website queries (via MCP), and explicit human escalation cleanly before LLM ReAct.
     route = customer_service.classify_knowledge_route(message, recent_msgs)
     direct_res: Optional[Dict[str, Any]] = None
-    if route == "greeting_or_social":
-        direct_res = customer_service.handle_greeting(message, profile.get("full_name") or student)
+    if route == "auto_send_blocked":
+        direct_res = customer_service.handle_auto_send_blocked(student, conv_id)
+    elif route == "memory_only":
+        direct_res = agentic_rag.handle_memory_recall(student, conv_id, message, recent_msgs)
+    elif route == "draft_revision":
+        direct_res = customer_service.handle_draft_revision_request(student, conv_id, message, recent_msgs)
+    elif route == "advising_scheduling" and _LLM_OVERRIDE is None:
+        direct_res = customer_service.handle_advising_scheduling_readonly(student, conv_id, message, recent_msgs)
+    elif route == "greeting_or_social":
+        direct_res = customer_service.handle_greeting(message, profile.get("full_name") or student, student=student, conversation_id=conv_id)
     elif route == "source_followup":
         direct_res = customer_service.handle_source_followup(recent_msgs)
     elif route == "simplify_followup":
@@ -616,11 +624,11 @@ def observe_and_guard(state: AgentState) -> Dict[str, Any]:
             and not re.search(r"\b(?:gpa|credit|credits|prerequisite|seis|megr|tuition|policy|non-degree|transfer|calculus|engineering|ai|mba|msw|law|clinic|immunization)\b", message, re.I)
         )
         # Keep simple single-fact non-degree policy_scope lookups compatible while routing courses, multi-intent,
-        # frustration, clinic contacts, tuition, and corrective academic queries through Agentic RAG.
+        # follow-up enrollment-vs-applicability distinctions, frustration, clinic contacts, tuition, and corrective academic queries through Agentic RAG.
         scope_check = policy_scope.resolve(message, recent_msgs)
         is_simple_nondegree = bool(scope_check.source) and not (
             message.count("?") >= 2
-            or bool(re.search(r"\b(?:seis|megr|etls|mbac|cpsy|educ|laws|theo|pubh|nurs|musg)\s*-?\s*\d{3}|agentic\s+ai|calculus|tuition|cost|frustrated|repeating|immunization|clinic|and\s+(?:can|will|what|how|book|schedule)\b", message, re.I))
+            or bool(re.search(r"\b(?:seis|megr|etls|mbac|cpsy|educ|laws|theo|pubh|nurs|musg)\s*-?\s*\d{3}|agentic\s+ai|calculus|tuition|cost|frustrated|repeating|immunization|clinic|allowed\s+to\s+enroll|enroll\s+in\s+more|one\s+sentence|and\s+(?:can|will|what|how|book|schedule)\b", message, re.I))
         )
         if not is_pure_scheduling and not is_simple_nondegree:
             ar = agentic_rag.run_agentic_rag_turn(

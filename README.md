@@ -1,10 +1,10 @@
 # MissDesk — University of St. Thomas AI Student Services Assistant (Hierarchical RAG · Live MCP · AI Email Concierge)
 
 **Course:** SEIS 633 – Agentic AI | **Context:** University of St. Thomas (Minnesota) Student Services  
-**Branch:** `feat/university-intelligence-rag-mcp`  
-**Stack:** Python 3.11+ · FastAPI · LangGraph (`StateGraph` + `SqliteSaver`) · Pydantic · SQLite (ACID + FTS5) · FAISS (`BAAI/bge-small-en-v1.5`) · Cross-Encoder (`ms-marco-MiniLM-L-6-v2`) · Official `mcp` SDK (`MCPServer` + stdio JSON-RPC client) · PyMuPDF · Tesseract OCR · ReportLab · Local Llama 3.2 3B (`llama-server`) · React 19 + TypeScript + Vite · Official Google Calendar v3 & Gmail v1 APIs (Test Mode default)
+**Branch:** `feat/gemini-agentic-corrective-rag`  
+**Stack:** Python 3.11+ · FastAPI · LangGraph (`StateGraph` + `SqliteSaver`) · Pydantic · SQLite (ACID + FTS5 + 1,031 structured `courses` records) · FAISS (`gemini-embedding-2` primary + `BAAI/bge-small-en-v1.5` local fallback) · Cross-Encoder (`ms-marco-MiniLM-L-6-v2`) · Official `mcp` SDK (`MCPServer` + stdio JSON-RPC client) · PyMuPDF · Tesseract OCR · ReportLab · `gemini-helium` primary LLM + Local Llama 3.2 3B (`llama-server`) fallback · React 19 + TypeScript + Vite · Official Google Calendar v3 & Gmail v1 APIs (Test Mode default)
 
-MissDesk combines **hierarchical parent-child, course-level, and table-aware Hybrid RAG** with **claim-level evidence verification** across **31 official University of St. Thomas documents (1,053 pages, 4,379 child chunks, 4,010 parent chunks, 1,435 courses)**, a **genuine read-only University Website MCP Server** (9 tools with SSRF & allowlist guards), a **26-department verified contact directory**, a **human-approved AI Email Concierge** (draft-version hash binding + idempotency), **structured local human escalation**, and **human-in-the-loop advising appointment scheduling**.
+MissDesk combines **Memory-First Adaptive & Corrective Agentic RAG** (hierarchical parent-child, course-level, and table-aware Hybrid RAG + structured SQLite `courses` DB) with **claim-level evidence verification** across **31 official University of St. Thomas documents (1,053 pages, 4,234 child chunks, 3,855 parent chunks, 1,031 verified SQLite course records)**, a **genuine read-only University Website MCP Server** (9 tools with SSRF & allowlist guards + public BLS OOH labor outlook lookup), a **26-department verified contact directory**, a **human-approved AI Email Concierge** (draft-version SHA-256 hash binding, in-place revision, & idempotency), **structured local human escalation**, and **human-in-the-loop advising appointment scheduling**.
 
 ## Quick Start
 
@@ -22,10 +22,11 @@ bash run.sh                  # Starts llama-server (:11440) and FastAPI (:8765)
 ```
 Open **http://127.0.0.1:8765**.
 
-## Verified Engineering Results (`feat/university-intelligence-rag-mcp`)
-- **Automated `pytest` Suite (`tests/`):** **46 / 46 Passed (100%)** (`14` grounding contradiction tests, `2` conversation isolation & precedence tests, `14` integration/RAG/PDF/recovery tests, `7` policy scoping tests, `2` UI contract tests, `7` new university RAG/MCP/contact/email concierge/escalation tests).
+## Verified Engineering Results (`feat/gemini-agentic-corrective-rag`)
+- **Automated `pytest` Suite (`tests/`):** **59 / 59 Passed (100%)** (`14` grounding contradiction tests, `2` conversation isolation & precedence tests, `14` integration/RAG/PDF/recovery tests, `7` policy scoping tests, `2` UI contract tests, `10` university RAG/MCP/contact/email concierge/escalation tests, `5` Agentic RAG/Gemini Embedding 2/course DB tests, `5` final QA regression tests).
+- **Final 30-Question End-to-End Conversational QA Audit (`eval_final_30.py`, Test Mode):** **30 / 30 Passed (100.0%)** across 8 isolated student threads (`Chandu`, `Luis`, `Priya`, `Maya`, `Alex`, `Jordan`, `Sam`, `Noor`) + **Cross-Student Isolation PASS** (`0` transient/persistent leaks, `403 Forbidden` on cross-student conversation reads, `0` auto-sent emails, `0` unauthorized bookings).
 - **104-Scenario University-Wide Evaluation (`eval_university_100.py`, 65 retrieval-evaluable + 26 routing + 6 safety + 7 abstention):**
-  - Hybrid RRF: **86.2% Recall@5 (`84.4%` held-out), 0.772 MRR, `12.4 ms` P50** across 4,379 chunks (31 docs, 1,053 pages).
+  - Hybrid RRF: **86.2% Recall@5 (`84.4%` held-out), 0.772 MRR, `12.4 ms` P50** across 31 docs (1,053 pages, 4,234 child chunks, 1,031 SQLite course records).
   - Hybrid RRF + Cross-Encoder Rerank: **72.3% Recall@1** (+1.5% top-1 precision), **0.772 MRR, `54.3 ms` P50**.
   - Knowledge Routing: **25 / 26 (96.2%)** · Department Routing: **19 / 22 (86.4%)** · Security/Safety Guards: **6 / 6 (100%, 0 unauthorized actions)**.
 - **Playwright Browser Verification (Chrome):** Desktop (`1440×900`), Tablet (`768×1024`), and Mobile (`390×844`) — `0` console errors, `0` horizontal overflow, live AI Email Concierge modal + Test Mode send verified end-to-end.

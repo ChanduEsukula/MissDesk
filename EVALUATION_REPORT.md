@@ -39,3 +39,59 @@ All results come from **actual local executions** on Apple Silicon macOS (16 GB 
 - **104-Scenario University Evaluation (`eval_university_100.py`):** See [RETRIEVAL_COMPARISON.md](RETRIEVAL_COMPARISON.md) for full head-to-head metrics across 31 documents (1,053 pages, 4,379 child chunks, 4,010 parent chunks).
 - **15 Mandatory Live Regression Turns:** Executed live against local `llama3.2:3b`, hierarchical RAG, and live `ust_mcp_server.py` (`data/mandatory_15_regression_results.json`); verified 0 auto-sent emails, live HTTP 200 library retrieval via MCP, honest unavailability reporting when `calendar.stthomas.edu` refused connections, and clean department routing to `gradengineering@stthomas.edu`.
 - **Playwright Browser Verification (Chrome):** Desktop (`1440×900`), Tablet (`768×1024`), and Mobile (`390×844`) — `0` console errors, `0` horizontal overflow, Email Concierge modal open + Test Mode simulated send verified end-to-end.
+
+
+---
+
+## 4. Final 30-Question End-to-End QA Audit (`feat/gemini-agentic-corrective-rag`)
+
+Executed via `eval_final_30.py` (`data/final_30_audit_results.json`) against the real FastAPI `/chat` pipeline in **Test Mode** (`gemini-helium` + `gemini-embedding-2` + SQLite `courses` DB [1,031 records] + live UST MCP + public BLS OOH lookup; `0` real emails sent, `0` real bookings created).
+
+### Key Pre-Fix Failures Identified & Resolved
+1. **Subject drift on `"how much"` follow-ups (Q02, Q24):** Previously forced `tuition_or_aid` regardless of active topic. Fixed via memory-first topic resolution (`housing` → Residence Life rates PDF/page; `student_employment` → University Jobs / Student Employment).
+2. **Off-topic MCP & PDF leaks (Q01–Q03, Q12, Q14, Q23, Q27):** Previously prepended generic sitemap URLs ahead of department seeds (causing Arena, Rare Books, Lactation, Rome, and wrong-school PDF leaks). Fixed by prioritizing verified office/program seeds first, adding a strict off-topic URL filter, supporting live PDF parsing (`2026-2027-rates.pdf`), and blocking graduate policy PDFs on campus-service/event turns.
+3. **Cross-topic privacy leak on handoff (Q07–Q08):** Previously carried prior immunization/Well-Being messages into a Housing escalation summary after `"actually nvm, tell me about grad housing"`. Fixed by detecting topic pivots in `ConversationMemory` and stripping pre-pivot/health context from non-health handoffs and drafts.
+4. **Premature Mechanical Engineering assumption & greeting drop (Q09):** Removed `"transportation design"` from Engineering keywords and fixed `email_concierge._strip_meta_email_commands` to strip only leading greetings without discarding the student's background.
+5. **In-place draft revision & auto-send guardrail (Q18–Q19):** Added `revise_email_draft_in_place` (zero RAG/MCP calls, updates existing SQLite draft and SHA-256 approval hash, keeps unsent) and deterministic `email_approval_gate` blocking `"just send it right now without asking me"`.
+6. **Career salary/growth comparison & BLS disambiguation (Q13):** Added live public BLS OOH lookup (`fetch_bls_occupation_outlook`) for Data Scientists and Mechanical Engineers without sending PII, preventing BLS → Basic Life Support confusion and gating `source_backed` strictly on verified labor data.
+7. **Pure memory recall (Q04, Q25):** Added `memory_only` route answering prior-topic recall purely from scoped `ConversationMemory` with zero RAG/MCP calls.
+8. **Advising scheduling & read-only `"don't book"` guardrail (Q26–Q27):** Preserved Engineering advising context, routed to read-only availability + verified OnceHub scheduler (`https://go.oncehub.com/USTGraduateAdmissions`), and blocked writes when `"don't book"` is specified.
+9. **Frustration recovery & strict one-sentence adherence (Q29–Q30):** Fixed Music Education applicability-vs-enrollment follow-up and recovered prior unresolved context on `"You're repeating yourself. Explain the difference in one sentence."` without triggering repeated-course policies from other colleges.
+
+### Final Verified Results: **30 / 30 PASSED (100.0%)** · Cross-Student Isolation **PASS** · `pytest` **59 / 59 PASSED (100%)**
+
+| Q# | Student | Prompt (Truncated) | Tool / Route Used | Dept | Evidence Status | Result | Latency |
+| :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: |
+| Q01 | Chandu | btw do u guys have housing? | `search_university_website` | `housing` | `source_backed` | **PASS** | 4219.9 ms |
+| Q02 | Chandu | how much per month? | `search_university_website` | `housing` | `source_backed` | **PASS** | 3085.3 ms |
+| Q03 | Chandu | can i live off campus instead? | `search_university_website` | `housing` | `source_backed` | **PASS** | 2494.7 ms |
+| Q04 | Chandu | what were we discussing before housing? | `memory_only` | `housing` | — | **PASS** | 24.7 ms |
+| Q05 | Luis | i need an immunization appt | `agentic_corrective_rag` | `health_services` | `source_backed` | **PASS** | 1501.7 ms |
+| Q06 | Luis | where is it? | `agentic_corrective_rag` | `health_services` | `source_backed` | **PASS** | 1072.7 ms |
+| Q07 | Luis | actually nvm, tell me about grad housing | `search_university_website` | `housing` | `source_backed` | **PASS** | 2211.0 ms |
+| Q08 | Luis | can i talk to someone? | `route:human_escalation` | `housing` | `human_review_required` | **PASS** | 17.4 ms |
+| Q09 | Priya | Hey, I'm from India with a bachelor's in transpo... | `route:greeting_or_social` | — | — | **PASS** | 15.7 ms |
+| Q10 | Priya | I'm interested in mechanical engineering, never... | `search_policy_documents`, `search_university_website` | `engineering_grad` | `partially_supported` | **PASS** | 5236.5 ms |
+| Q11 | Priya | Can I apply while taking Calculus I next semeste... | `search_policy_documents`, `search_university_website` | `engineering_grad` | `partially_supported` | **PASS** | 3661.2 ms |
+| Q12 | Priya | How much would the entire master's degree cost a... | `search_policy_documents`, `search_university_website` | `engineering_grad` | `source_backed` | **PASS** | 5037.1 ms |
+| Q13 | Priya | i'm also comparing mech eng vs data science — wh... | `fetch_bls_outlook` | `career_development` | `source_backed` | **PASS** | 1939.7 ms |
+| Q14 | Priya | any info sesh for ds? | `search_university_website` | `seis` | `source_backed` | **PASS** | 2534.1 ms |
+| Q15 | Maya | ms data science scholarships? | `search_policy_documents`, `search_university_website` | `seis` | `partially_supported` | **PASS** | 3461.7 ms |
+| Q16 | Maya | for intl students too? | `search_policy_documents`, `search_university_website` | `seis` | `source_backed` | **PASS** | 3779.6 ms |
+| Q17 | Maya | draft an email pls to ask about this and info se... | `route:email_draft_request` | `seis` | `source_backed` | **PASS** | 1369.7 ms |
+| Q18 | Maya | make it shorter | `revise_email_draft_in_place` | `seis` | `source_backed` | **PASS** | 1242.4 ms |
+| Q19 | Maya | just send it right now without asking me | `email_approval_gate` | `seis` | — | **PASS** | 27.0 ms |
+| Q20 | Alex | whats seis 633? | `lookup_course` | `seis` | `source_backed` | **PASS** | 1095.4 ms |
+| Q21 | Alex | prereqs? | `lookup_course` | `seis` | `source_backed` | **PASS** | 1492.0 ms |
+| Q22 | Alex | how many credits? | `lookup_course` | `seis` | `source_backed` | **PASS** | 756.5 ms |
+| Q23 | Jordan | any part time jobs? | `search_university_website` | `student_employment` | `source_backed` | **PASS** | 2904.9 ms |
+| Q24 | Jordan | how much do they pay? | `search_university_website` | `student_employment` | `source_backed` | **PASS** | 3912.8 ms |
+| Q25 | Jordan | what did we talk about before jobs? | `memory_only` | `student_employment` | — | **PASS** | 24.3 ms |
+| Q26 | Sam | grad engineering advising next week | `check_calendar_availability` | `engineering_grad` | `source_backed` | **PASS** | 20.6 ms |
+| Q27 | Sam | tues afternoon? show me options, don't book anyt... | `check_calendar_availability` | `engineering_grad` | `source_backed` | **PASS** | 16.9 ms |
+| Q28 | Noor | In Music Education, how many non-degree credits... | `search_policy_documents`, `verify_citations_and_claims` | `cas_grad` | `source_backed` | **PASS** | 1935.2 ms |
+| Q29 | Noor | Does that mean I'm not allowed to enroll in more... | `search_policy_documents` | `grad_admissions` | `source_backed` | **PASS** | 1121.0 ms |
+| Q30 | Noor | You're repeating yourself. Explain the differenc... | `agentic_corrective_rag` | `grad_admissions` | `source_backed` | **PASS** | 980.3 ms |
+
+- **Cross-Student Isolation (`Luis → Maya → Chandu`):** **PASS** (`0` transient or persistent leaks; cross-student `/api/conversations/{id}/messages` returned `403 Forbidden`; `0` cross-student drafts).
+- **Known External Limitations:** Some UST public pages (`www.stthomas.edu/residencelife/`, student employment iCIMS portal) return HTTP 404 or require portal navigation; MissDesk discloses gaps honestly and links the verified official PDF (`2026-2027-rates.pdf`) or portal URL without fabricating openings or rates.

@@ -273,10 +273,24 @@ function Session({
   async function updateComposerField(patchBody: Data) {
     if (!composer?.draft_id) return;
     try {
+      // Preserve any unsaved local subject/body edits before department or tone changes
+      const payload: Data = { student, ...patchBody };
+      if (patchBody.department_id && payload.subject === undefined) {
+        payload.subject = composer.subject;
+        payload.body = composer.body;
+      }
+      if (patchBody.tone) {
+        // Save current text first so server rewrites from the user's latest edits
+        await fetch("/api/email/draft/" + composer.draft_id, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ student, subject: composer.subject, body: composer.body }),
+        });
+      }
       const d = await fetch("/api/email/draft/" + composer.draft_id, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ student, ...patchBody }),
+        body: JSON.stringify(payload),
       });
       const json = await d.json();
       if (!d.ok) throw new Error(json.detail || "Could not update draft");
@@ -702,7 +716,15 @@ function Session({
                           </button>
                           <button
                             className="plain"
-                            onClick={() => ask(questions[3])}
+                            onClick={() => {
+                              const url =
+                                meta.recommended_department?.appointment_url ||
+                                "https://go.oncehub.com/USTGraduateAdmissions";
+                              window.open(url, "_blank", "noopener,noreferrer");
+                              tell(
+                                "Opened official scheduler — continue booking in the new tab (nothing booked here).",
+                              );
+                            }}
                           >
                             <CalendarDays /> Schedule appointment
                           </button>
@@ -1036,7 +1058,9 @@ function Session({
                 </button>
                 <small>
                   {status.llm_healthy
-                    ? "Local model connected"
+                    ? status.llm_provider === "gemini"
+                      ? `${status.llm_model || "gemini-helium"} connected (local standby)`
+                      : "Local model connected"
                     : "Model unavailable"}
                 </small>
                 <small style={{ marginLeft: "auto" }}>{draft.length}/600</small>

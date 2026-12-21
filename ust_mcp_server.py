@@ -55,6 +55,27 @@ BLOCKED_AUTH_HOST_KEYWORDS = (
 )
 
 OFFICIAL_SEED_PAGES: Dict[str, List[Tuple[str, str]]] = {
+    "housing": [
+        ("Residence Life (Housing)", "https://www.stthomas.edu/residencelife/"),
+        ("2026-27 Residence Life Rates", "https://www.stthomas.edu/_media-library/_documents/residence-life/2026-2027-rates.pdf"),
+        ("Residence Life Housing & Residency", "https://www.stthomas.edu/residencelife/housing/"),
+    ],
+    "employment": [
+        ("University Jobs & Student Employment", "https://www.stthomas.edu/jobs/"),
+        ("Student Employment", "https://www.stthomas.edu/financialaid/student-employment/"),
+    ],
+    "engineering": [
+        ("Mechanical Engineering M.S.", "https://engineering.stthomas.edu/graduate-studies/masters-degree/mechanical-engineering/"),
+        ("Graduate Engineering FAQ", "https://engineering.stthomas.edu/admissions/graduate/faq/index.html"),
+        ("Graduate Engineering Tuition & Aid", "https://engineering.stthomas.edu/admissions/graduate/tuition-aid/index.html"),
+        ("School of Engineering", "https://engineering.stthomas.edu/"),
+    ],
+    "seis": [
+        ("SEIS Tuition & Financial Aid", "https://software.stthomas.edu/admissions/tuition-aid/index.html"),
+        ("M.S. in Data Science", "https://software.stthomas.edu/degree/masters/data-science/"),
+        ("SEIS Admissions & Events", "https://software.stthomas.edu/admissions/"),
+        ("Software Engineering & Data Science", "https://software.stthomas.edu/"),
+    ],
     "library": [
         ("University Libraries", "https://www.stthomas.edu/libraries/"),
         ("Library Hours", "https://www.stthomas.edu/libraries/hours/"),
@@ -71,16 +92,14 @@ OFFICIAL_SEED_PAGES: Dict[str, List[Tuple[str, str]]] = {
         ("Dining Services", "https://www.stthomas.edu/dining/"),
     ],
     "tuition": [
+        ("Business Office 2026-27 Tuition & Fees", "https://www.stthomas.edu/about/departments/business-office/tuition-fees-charges-related-payment-options/26-27-tuition-fees/index.html"),
         ("Graduate Tuition & Financial Aid", "https://www.stthomas.edu/admissions/graduate/tuition-financial-aid/"),
         ("Business Office", "https://www.stthomas.edu/businessoffice/"),
     ],
     "admissions": [
         ("Graduate Admissions", "https://www.stthomas.edu/admissions/graduate/"),
+        ("Graduate Admissions Contact", "https://www.stthomas.edu/admissions/graduate/contact/"),
         ("Undergraduate Admissions", "https://www.stthomas.edu/admissions/undergraduate/"),
-    ],
-    "engineering": [
-        ("School of Engineering", "https://engineering.stthomas.edu/"),
-        ("Software Engineering & Data Science", "https://software.stthomas.edu/"),
     ],
     "catalog": [
         ("Graduate Catalog", "https://www.stthomas.edu/catalog/graduate-catalog/"),
@@ -97,6 +116,19 @@ OFFICIAL_SEED_PAGES: Dict[str, List[Tuple[str, str]]] = {
         ("Parking & Transportation", "https://www.stthomas.edu/parking/"),
     ],
 }
+
+OFF_TOPIC_URL_FRAGMENTS = (
+    "/lee-penny-anderson-arena",
+    "/arena/",
+    "/lactation",
+    "/rare-books",
+    "/special-collections",
+    "/rome",
+    "/bernardi",
+    "/student-concerns",
+    "/grievance",
+    "/board-of-trustees",
+)
 
 MAX_RESPONSE_BYTES = 512 * 1024
 REQUEST_TIMEOUT_SECONDS = 8.0
@@ -246,6 +278,8 @@ def discover_sitemap_urls(query: str, max_urls: int = 4) -> List[Tuple[str, str]
             u_low = u.lower()
             if u_low.endswith((".jpg", ".png", ".css", ".js", ".xml")):
                 continue
+            if any(bad in u_low for bad in OFF_TOPIC_URL_FRAGMENTS) and not any(bad.strip("/") in (query or "").lower() for bad in OFF_TOPIC_URL_FRAGMENTS):
+                continue
             sc = sum(2 for t in q_tokens if t in u_low)
             if sc >= 2:
                 ok_u, _ = validate_official_url(u)
@@ -345,8 +379,22 @@ def fetch_and_cache_url(url: str, ttl_seconds: int = 3600) -> Dict[str, Any]:
                 "fetched_at": datetime.now(timezone.utc).isoformat(),
             }
         raw_bytes = resp.content[:MAX_RESPONSE_BYTES]
-        html = raw_bytes.decode("utf-8", errors="replace")
-        title, clean_text, inj_flagged, links = _extract_clean_html(html, base_url=current_url)
+        ctype = (resp.headers.get("content-type") or "").lower()
+        if "application/pdf" in ctype or current_url.lower().endswith(".pdf"):
+            try:
+                import pymupdf
+                doc = pymupdf.open(stream=raw_bytes, filetype="pdf")
+                pdf_pages = [doc[i].get_text("text") for i in range(min(len(doc), 6))]
+                doc.close()
+                raw_pdf_text = "\n".join(pdf_pages)[:9000]
+                clean_text, inj_flagged = rag.sanitize_retrieved_passage(raw_pdf_text)
+                title = current_url.rsplit("/", 1)[-1].replace("-", " ").replace(".pdf", "").title()
+                links = []
+            except Exception:
+                title, clean_text, inj_flagged, links = "Official UST PDF", "", False, []
+        else:
+            html = raw_bytes.decode("utf-8", errors="replace")
+            title, clean_text, inj_flagged, links = _extract_clean_html(html, base_url=current_url)
         fetched_ts = time.time()
         conn = _init_cache()
         try:
@@ -387,25 +435,47 @@ def fetch_and_cache_url(url: str, ttl_seconds: int = 3600) -> Dict[str, Any]:
 def _select_seed_urls(query: str) -> List[Tuple[str, str]]:
     q = (query or "").lower()
     selected: List[Tuple[str, str]] = []
+    if re.search(r"\b(?:housing|residence\s+life|dorm|off[- ]?campus|residency|apartment|room\s+rate|reslife)\b", q):
+        selected.extend(OFFICIAL_SEED_PAGES["housing"])
+    if re.search(r"\b(?:part[- ]?time|student\s+job|student\s+employment|on[- ]?campus\s+job|work[- ]?study|jobs|wage|pay\s+rate)\b", q):
+        selected.extend(OFFICIAL_SEED_PAGES["employment"])
+    if re.search(r"\b(?:data\s+science|seis|software\s+engineering|artificial\s+intelligence|ms\s+ai|ms\s+ds|\bds\b)\b", q):
+        if re.search(r"\b(?:tuition|cost|scholarship|aid|assistantship|fee|international)\b", q):
+            selected.append(OFFICIAL_SEED_PAGES["seis"][0])
+            selected.append(OFFICIAL_SEED_PAGES["seis"][1])
+        elif re.search(r"\b(?:info\s+sesh|info\s+session|event|session|webinar|visit)\b", q):
+            selected.append(OFFICIAL_SEED_PAGES["seis"][2])
+            selected.append(OFFICIAL_SEED_PAGES["seis"][1])
+            selected.append(OFFICIAL_SEED_PAGES["events"][0])
+        else:
+            selected.extend(OFFICIAL_SEED_PAGES["seis"][:3])
+    if re.search(r"\b(?:mechanical\s+engineering|msme|megr|engineering)\b", q):
+        if re.search(r"\b(?:tuition|cost|scholarship|aid|assistantship|fee|international)\b", q):
+            selected.append(OFFICIAL_SEED_PAGES["engineering"][2])
+            selected.append(OFFICIAL_SEED_PAGES["engineering"][0])
+            selected.append(OFFICIAL_SEED_PAGES["tuition"][0])
+        elif re.search(r"\b(?:faq|calculus|physics|prerequisite|apply|background|stem|non-stem)\b", q):
+            selected.append(OFFICIAL_SEED_PAGES["engineering"][1])
+            selected.append(OFFICIAL_SEED_PAGES["engineering"][0])
+        else:
+            selected.extend(OFFICIAL_SEED_PAGES["engineering"][:3])
     if re.search(r"\b(?:library|libraries|osfl|closing\s+time|study\s+room)\b", q):
         selected.extend(OFFICIAL_SEED_PAGES["library"])
-    if re.search(r"\b(?:event|events|free\s+student|campus\s+activities|this\s+week)\b", q):
+    if re.search(r"\b(?:event|events|free\s+student|campus\s+activities|this\s+week|info\s+sesh|info\s+session)\b", q):
         selected.extend(OFFICIAL_SEED_PAGES["events"])
     if re.search(r"\b(?:registration|academic\s+calendar|add/drop|semester\s+start|finals|spring|fall)\b", q):
         selected.extend(OFFICIAL_SEED_PAGES["calendar"])
     if re.search(r"\b(?:dining|food|cafeteria|meal\s+plan)\b", q):
         selected.extend(OFFICIAL_SEED_PAGES["dining"])
-    if re.search(r"\b(?:tuition|cost|fee|billing|payment)\b", q):
+    if re.search(r"\b(?:tuition|cost|fee|billing|payment)\b", q) and not selected:
         selected.extend(OFFICIAL_SEED_PAGES["tuition"])
-    if re.search(r"\b(?:engineering|mechanical|software|seis|data\s+science)\b", q):
-        selected.extend(OFFICIAL_SEED_PAGES["engineering"])
-    if re.search(r"\b(?:international|visa|f-?1|oiss|cpt|opt)\b", q):
+    if re.search(r"\b(?:international|visa|f-?1|oiss|cpt|opt)\b", q) and not re.search(r"\b(?:tuition|scholarship|data\s+science|mechanical)\b", q):
         selected.extend(OFFICIAL_SEED_PAGES["international"])
-    if re.search(r"\b(?:shuttle|parking|bus|transportation)\b", q):
+    if re.search(r"\b(?:shuttle|parking|bus|transportation)\b", q) and not re.search(r"\btransportation\s+design\b", q):
         selected.extend(OFFICIAL_SEED_PAGES["shuttle"])
     if not selected:
-        selected.extend(OFFICIAL_SEED_PAGES["admissions"])
-        selected.extend(OFFICIAL_SEED_PAGES["catalog"][:2])
+        selected.extend(OFFICIAL_SEED_PAGES["admissions"][:2])
+        selected.extend(OFFICIAL_SEED_PAGES["catalog"][:1])
     # Deduplicate preserving order
     seen = set()
     out: List[Tuple[str, str]] = []
@@ -421,11 +491,12 @@ def _select_seed_urls(query: str) -> List[Tuple[str, str]]:
 # ==============================================================================
 @mcp.tool()
 def search_university_website(query: str, max_results: int = 4) -> str:
-    """Search official UST public webpages via sitemap discovery, department seeds, and bounded link-following."""
-    q_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", (query or "").lower()) if t not in ("the", "and", "for", "with", "what", "when", "does")}
+    """Search official UST public webpages via department seeds first, then filtered sitemap discovery and bounded link-following."""
+    q_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", (query or "").lower()) if t not in ("the", "and", "for", "with", "what", "when", "does", "how", "much", "per")}
     seeds = _select_seed_urls(query)
-    sm_urls = discover_sitemap_urls(query, max_urls=2)
-    combined_urls = list(dict.fromkeys(sm_urls + seeds))[: max(1, min(max_results, 4))]
+    # Prioritize verified office/program seeds FIRST; only supplement with filtered sitemap URLs if slots remain
+    sm_urls = discover_sitemap_urls(query, max_urls=2) if len(seeds) < max_results else []
+    combined_urls = list(dict.fromkeys(seeds + sm_urls))[: max(1, min(max_results, 4))]
 
     pages = []
     followed_links: List[Tuple[str, str]] = []
@@ -457,6 +528,8 @@ def search_university_website(query: str, max_results: int = 4) -> str:
             # Collect promising same-domain links for bounded follow-up (e.g. "Hours", "Tuition", "Calendar")
             for lnk in (res.get("links") or []):
                 l_hay = (lnk["label"] + " " + lnk["url"]).lower()
+                if any(bad in lnk["url"].lower() for bad in OFF_TOPIC_URL_FRAGMENTS):
+                    continue
                 if any(t in l_hay for t in q_tokens) and lnk["url"] not in visited:
                     followed_links.append((lnk["label"], lnk["url"]))
         else:
@@ -486,6 +559,48 @@ def search_university_website(query: str, max_results: int = 4) -> str:
             "checked_at": datetime.now(timezone.utc).isoformat(),
         }
     )
+
+
+BLS_OOH_PAGES: Dict[str, Tuple[str, str]] = {
+    "data_science": ("Data Scientists (BLS OOH)", "https://www.bls.gov/ooh/math/data-scientists.htm"),
+    "mechanical_engineering": ("Mechanical Engineers (BLS OOH)", "https://www.bls.gov/ooh/architecture-and-engineering/mechanical-engineers.htm"),
+    "software_engineering": ("Software Developers (BLS OOH)", "https://www.bls.gov/ooh/computer-and-information-technology/software-developers.htm"),
+}
+
+
+def fetch_bls_occupation_outlook(field_key: str) -> Dict[str, Any]:
+    """Fetch public U.S. Bureau of Labor Statistics Occupational Outlook Handbook data (zero PII sent)."""
+    entry = BLS_OOH_PAGES.get(field_key)
+    if not entry:
+        return {"status": "unavailable", "reason": f"Unknown BLS field '{field_key}'."}
+    label, url = entry
+    try:
+        with httpx.Client(
+            timeout=6.0,
+            headers={
+                "User-Agent": "Mozilla/5.0 (compatible; MissDesk-Academic-Assistant/2.0; +https://www.stthomas.edu/)",
+                "Accept": "text/html",
+            },
+            follow_redirects=True,
+        ) as client:
+            resp = client.get(url)
+        if resp.status_code != 200:
+            return {"status": "unavailable", "label": label, "url": url, "reason": f"BLS returned HTTP {resp.status_code}."}
+        soup = BeautifulSoup(resp.text[:250000], "html.parser")
+        txt = soup.get_text(" ", strip=True)
+        wage_m = re.search(r"Median Pay.*?\$([\d,]+)\s*per\s*year", txt, re.I)
+        growth_m = re.search(r"Job Outlook.*?(-?\d+%)", txt, re.I)
+        return {
+            "status": "ok" if (wage_m or growth_m) else "unavailable",
+            "label": label,
+            "url": url,
+            "median_annual_wage": f"${wage_m.group(1)}" if wage_m else None,
+            "projected_growth": growth_m.group(1) if growth_m else None,
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "reason": "" if (wage_m or growth_m) else "Could not parse BLS Quick Facts table.",
+        }
+    except Exception as exc:
+        return {"status": "unavailable", "label": label, "url": url, "reason": f"BLS fetch failed ({type(exc).__name__})."}
 
 
 @mcp.tool()
