@@ -61,7 +61,7 @@ TIME_SENSITIVE_RE = re.compile(
     re.I,
 )
 RESTRICTED_PERSONAL_RE = re.compile(
-    r"\b(?:my\s+(?:grades?|gpa|transcript|application\s+status|financial\s+aid\s+(?:package|award|balance)|account\s+balance|tuition\s+bill|i-?20\s+status|sevis\s+record|visa\s+status)|check\s+my\s+(?:grades?|application|balance))\b",
+    r"\b(?:my\s+(?:canvas\s+)?(?:grades?|gpa|transcript|application\s+status|financial\s+aid\s+(?:package|award|balance)|account\s+balance|tuition\s+bill|i-?20\s+status|sevis\s+record|visa\s+status)|check\s+my\s+(?:canvas|murphy\s+online|grades?|application|balance)|murphy\s+online\s+bill)\b",
     re.I,
 )
 HUMAN_ESCALATION_RE = re.compile(

@@ -483,7 +483,7 @@ def plan_turn_with_llm(
         "5. EXPLICIT PIVOT ('pivot'): If user says 'actually nvm, tell me about grad housing' or switches to a brand-new topic, set topic_continuity='pivot' and drop the old topic.\n"
         "6. TOOL SELECTION: ALWAYS include 'live_web_mcp' for tuition_or_aid, housing, student_jobs, and events_info_sessions. Include 'policy_rag' for academic_policy, admissions_prereqs, and program credit/scholarship details. Use 'fetch_bls_outlook' for US salary/job growth comparisons (never confuse BLS with Basic Life Support).\n"
         "7. For M.S. in Artificial Intelligence, M.S. in Data Science, or Software Engineering, use department='seis'. For Mechanical Engineering, use department='engineering_grad'. For Housing, use 'housing'. For Student Jobs, use 'student_employment'. For Health/Well-Being/Immunization, use 'health_services'.\n"
-        "8. OUT OF SCOPE ('out_of_scope'): For clearly non-university queries such as live weather/temperature, sports scores, stock prices, general trivia, or recipes (not asking about UST campus closures or student services), set intent='out_of_scope', department='', active_program='', recommended_tools=[].\n"
+        "8. OUT OF SCOPE ('out_of_scope'): ONLY for clearly non-university queries such as live weather/temperature, sports scores, stock prices, general trivia, or recipes (never for UST rankings, facts, accreditation, campus life, parking, library, or student services — those are IN-SCOPE with intent='academic_policy' and recommended_tools=['live_web_mcp']).\n"
         "Return ONLY raw JSON with no markdown fences or extra text."
     )
     user_prompt = (
@@ -529,7 +529,10 @@ def _apply_llm_plan_to_memory_and_turn_plan(
     sq_low = sq.lower()
 
     # 0. Out-of-scope fast-path (weather, sports scores, stocks, trivia, recipes)
-    if intent == "out_of_scope" or (OUT_OF_SCOPE_RE.search(sq) and not UST_CONTEXT_GUARD_RE.search(sq)):
+    # Never classify explicit UST / St. Thomas questions (e.g., "whats the ust ranking") as out_of_scope.
+    if (intent == "out_of_scope" and not UST_CONTEXT_GUARD_RE.search(sq)) or (
+        OUT_OF_SCOPE_RE.search(sq) and not UST_CONTEXT_GUARD_RE.search(sq)
+    ):
         p_meta = llm_plan.__dict__.get("_planner_meta") or {}
         plan = TurnPlan(
             primary_intent="out_of_scope",
@@ -545,6 +548,8 @@ def _apply_llm_plan_to_memory_and_turn_plan(
         )
         plan.__dict__["_planner_meta"] = p_meta
         return mem, plan
+    if intent == "out_of_scope" and UST_CONTEXT_GUARD_RE.search(sq):
+        intent = "academic_policy"
 
     # 1. Update ConversationMemory cleanly respecting topic_continuity
     if llm_plan.topic_continuity == "continue_narrow":
@@ -648,7 +653,7 @@ def _apply_llm_plan_to_memory_and_turn_plan(
             required_tools.append("search_policy_documents")
         if (dept_id in ("engineering_grad", "seis", "grad_admissions") or "application_deadlines" in requested_facts) and "search_university_website" not in required_tools:
             required_tools.insert(0, "search_university_website")
-    elif re.search(r"\b(?:deadline|deadlines|parking|permit|library\s+hours|academic\s+calendar|spring\s+semester|cpt|opt)\b", sq_low):
+    elif re.search(r"\b(?:deadline|deadlines|parking|permit|library\s+hours|academic\s+calendar|spring\s+semester|cpt|opt|ranking|rankings|ranked|facts\s+and\s+figures|accolades)\b", sq_low):
         if "search_university_website" not in required_tools:
             required_tools.insert(0, "search_university_website")
         if re.search(r"\b(?:deadline|deadlines)\b", sq_low) and "application_deadlines" not in requested_facts:
@@ -1737,14 +1742,25 @@ def run_agentic_rag_turn(
     # NEVER emit `source_backed` if the reply admits missing/unverified facts or evidence is incomplete!
     admits_gap = bool(
         re.search(
-            r"\b(?:don'?t\s+have|do\s+not\s+have|does\s+not\s+(?:display|list|specify|include|state)|do\s+not\s+(?:display|list|specify|include|state)|could\s+not\s+(?:verify|retrieve|find)|cannot\s+(?:verify|confirm)|not\s+listed|unavailable|not\s+in\s+(?:my|our)\s+(?:current|verified))\b",
+            r"\b(?:don[’']?t\s+have|do\s+not\s+have|does\s+not\s+(?:display|list|specify|include|state)|do\s+not\s+(?:display|list|specify|include|state)|could\s+not\s+(?:verify|retrieve|find)|cannot\s+(?:verify|confirm)|can[’']?t\s+(?:verify|confirm)|not\s+listed|unavailable|not\s+in\s+(?:my|our)\s+(?:current|verified))\b",
             reply,
             re.I,
         )
     )
+    high_stakes_guarantee = bool(
+        re.search(
+            r"\b(?:definitely|guarantee|guaranteed|for\s+sure)\b.*\b(?:admit|admitted|admission|visa|f-?1|approve|approved)\b|\b(?:visa\s+approved|f-?1\s+visa)\b",
+            message or "",
+            re.I,
+        )
+    )
     # Exact SQLite course lookup hits that satisfy all requested facts are ALWAYS `source_backed`!
-    if course_records and not ev.missing_facts:
+    if high_stakes_guarantee:
+        evidence_status = "human_review_required"
+    elif course_records and not ev.missing_facts:
         evidence_status = "source_backed"
+    elif plan.course_codes and not course_records:
+        evidence_status = "insufficient_evidence"
     elif plan.primary_intent == "exploratory_program_advisor" and citations:
         evidence_status = "source_backed"
     elif plan.primary_intent == "campus_service_contact":
