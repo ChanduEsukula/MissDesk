@@ -148,6 +148,7 @@ class LLMTurnPlan(BaseModel):
         "human_handoff",
         "scheduling",
         "greeting",
+        "out_of_scope",
     ]
     topic_continuity: Literal["continue_narrow", "clarify_repair", "pivot"] = "pivot"
     active_program: str = ""
@@ -418,7 +419,17 @@ _INTENT_TO_FACTS: Dict[str, List[str]] = {
     "human_handoff": ["department_contact"],
     "scheduling": ["scheduling"],
     "greeting": ["general_information"],
+    "out_of_scope": ["out_of_scope"],
 }
+
+OUT_OF_SCOPE_RE = re.compile(
+    r"\b(?:weather|temperature|forecast|rain(?:ing)?|snow(?:ing)?|humidity|wind\s+chill|degrees\s+(?:in|outside|right\s+now)|stock\s+price|crypto|bitcoin|nfl|nba|mlb|nhl|premier\s+league|sports\s+score|who\s+won\s+the\s+game|recipe\s+for|how\s+to\s+cook|capital\s+of|president\s+of|tell\s+me\s+a\s+joke)\b",
+    re.I,
+)
+UST_CONTEXT_GUARD_RE = re.compile(
+    r"\b(?:st\.?\s*thomas|ust|campus|tuition|admission|program|course|seis|megr|housing|dorm|library|parking|advising|advisor|financial\s+aid|scholarship|semester|closure|cancel(?:ed|led)?\s+class)\b",
+    re.I,
+)
 
 
 def plan_turn_with_llm(
@@ -457,7 +468,7 @@ def plan_turn_with_llm(
         "return ONLY a valid JSON object matching this exact schema:\n"
         "{\n"
         '  "standalone_query": "typo-corrected, fully self-contained question resolving all pronouns and follow-ups",\n'
-        '  "intent": one of ["tuition_or_aid","housing","student_jobs","events_info_sessions","career_outlook_bls","course_lookup","academic_policy","admissions_prereqs","conversation_recall","draft_email","revise_draft","human_handoff","scheduling","greeting"],\n'
+        '  "intent": one of ["tuition_or_aid","housing","student_jobs","events_info_sessions","career_outlook_bls","course_lookup","academic_policy","admissions_prereqs","conversation_recall","draft_email","revise_draft","human_handoff","scheduling","greeting","out_of_scope"],\n'
         '  "topic_continuity": one of ["continue_narrow","clarify_repair","pivot"],\n'
         '  "active_program": "resolved UST program name or empty string",\n'
         '  "department": one of ' + json.dumps(VALID_DEPT_IDS) + ',\n'
@@ -472,6 +483,7 @@ def plan_turn_with_llm(
         "5. EXPLICIT PIVOT ('pivot'): If user says 'actually nvm, tell me about grad housing' or switches to a brand-new topic, set topic_continuity='pivot' and drop the old topic.\n"
         "6. TOOL SELECTION: ALWAYS include 'live_web_mcp' for tuition_or_aid, housing, student_jobs, and events_info_sessions. Include 'policy_rag' for academic_policy, admissions_prereqs, and program credit/scholarship details. Use 'fetch_bls_outlook' for US salary/job growth comparisons (never confuse BLS with Basic Life Support).\n"
         "7. For M.S. in Artificial Intelligence, M.S. in Data Science, or Software Engineering, use department='seis'. For Mechanical Engineering, use department='engineering_grad'. For Housing, use 'housing'. For Student Jobs, use 'student_employment'. For Health/Well-Being/Immunization, use 'health_services'.\n"
+        "8. OUT OF SCOPE ('out_of_scope'): For clearly non-university queries such as live weather/temperature, sports scores, stock prices, general trivia, or recipes (not asking about UST campus closures or student services), set intent='out_of_scope', department='', active_program='', recommended_tools=[].\n"
         "Return ONLY raw JSON with no markdown fences or extra text."
     )
     user_prompt = (
@@ -515,6 +527,24 @@ def _apply_llm_plan_to_memory_and_turn_plan(
     intent = llm_plan.intent
     sq = (llm_plan.standalone_query or message).strip()
     sq_low = sq.lower()
+
+    # 0. Out-of-scope fast-path (weather, sports scores, stocks, trivia, recipes)
+    if intent == "out_of_scope" or (OUT_OF_SCOPE_RE.search(sq) and not UST_CONTEXT_GUARD_RE.search(sq)):
+        p_meta = llm_plan.__dict__.get("_planner_meta") or {}
+        plan = TurnPlan(
+            primary_intent="out_of_scope",
+            requested_facts=["out_of_scope"],
+            academic_program="",
+            department_id="",
+            academic_year=updated.academic_year,
+            required_tools=[],
+            proposed_next_action="out_of_scope_boundary",
+            standalone_query=sq,
+            topic_continuity="pivot",
+            planner_source="gemini_llm_planner",
+        )
+        plan.__dict__["_planner_meta"] = p_meta
+        return mem, plan
 
     # 1. Update ConversationMemory cleanly respecting topic_continuity
     if llm_plan.topic_continuity == "continue_narrow":
@@ -706,6 +736,20 @@ def build_turn_plan(message: str, mem: ConversationMemory, recent_messages: List
     msg = (message or "").strip()
     low = msg.lower()
     one_sentence = bool(ONE_SENTENCE_RE.search(low))
+
+    # 0. Out-of-scope fallback heuristic (weather, sports scores, stocks, trivia, recipes)
+    if OUT_OF_SCOPE_RE.search(low) and not UST_CONTEXT_GUARD_RE.search(low):
+        return TurnPlan(
+            primary_intent="out_of_scope",
+            requested_facts=["out_of_scope"],
+            academic_program="",
+            department_id="",
+            academic_year=mem.academic_year,
+            required_tools=[],
+            proposed_next_action="out_of_scope_boundary",
+            standalone_query=msg,
+            topic_continuity="pivot",
+        )
 
     # 1. Frustration / repetition recovery (Issue 12, Q30)
     if FRUSTRATION_REPEAT_RE.search(low):
@@ -1154,10 +1198,46 @@ def run_agentic_rag_turn(
             "tool_input": {"message": message[:140], "standalone_query": effective_query[:160]},
             "tool_output": plan.model_dump(),
             "observation_summary": f"[{plan.planner_source}] Intent={plan.primary_intent}, continuity={plan.topic_continuity}, topic={mem.active_topic or 'general'}, facts={plan.requested_facts}, tools={plan.required_tools}, program={plan.academic_program or 'unspecified'}.",
-            "next_action_summary": "Execute adaptive retrieval.",
+            "next_action_summary": "Return out-of-scope boundary." if plan.primary_intent == "out_of_scope" else "Execute adaptive retrieval.",
             "status": "ok",
         }
     )
+
+    if plan.primary_intent == "out_of_scope":
+        p_meta = plan.__dict__.get("_planner_meta") or {}
+        in_tok = int(p_meta.get("input_tokens") or 0)
+        out_tok = int(p_meta.get("output_tokens") or 0)
+        tot_tok = int(p_meta.get("total_tokens") or (in_tok + out_tok))
+        est_cost = float(p_meta.get("estimated_cost_usd") or 0.0)
+        return {
+            "reply": (
+                "I can't check live external information like weather, sports scores, stock prices, or general trivia. "
+                "I'm MissDesk, the University of St. Thomas student services assistant — I can help with UST academic programs, tuition, deadlines, courses, campus housing, and advising."
+            ),
+            "evidence_status": "out_of_scope",
+            "citations": [],
+            "recommended_department": None,
+            "actions": [],
+            "followup_chips": [],
+            "mcp_verified_urls": [],
+            "trace": trace,
+            "tokens": tot_tok,
+            "plan": plan.model_dump(),
+            "evidence_evaluation": {"status": "out_of_scope", "sufficient": True, "missing_facts": []},
+            "retrieval_rounds": 0,
+            "corrective_actions": [],
+            "mcp_tools_called": [],
+            "course_records": [],
+            "llm_telemetry": {
+                "provider": p_meta.get("provider") or ("gemini" if llm_provider.is_gemini_configured() else "local_llama"),
+                "model": p_meta.get("model") or (llm_provider.GEMINI_PRIMARY_MODEL if llm_provider.is_gemini_configured() else config.LLM_MODEL),
+                "input_tokens": in_tok,
+                "output_tokens": out_tok,
+                "total_tokens": tot_tok,
+                "estimated_cost_usd": est_cost,
+                "latency_ms": round((time.monotonic() - t0) * 1000.0, 1),
+            },
+        }
 
     course_records: List[Dict[str, Any]] = []
     rag_passages: List[Dict[str, Any]] = []

@@ -665,14 +665,14 @@ def observe_and_guard(state: AgentState) -> Dict[str, Any]:
                     ar["reply"] = ar["reply"] + "\n\nI also found open advising times matching your request — select one below to review and confirm."
             direct_res = {
                 "reply": ar["reply"],
-                "route": "agentic_corrective_rag",
+                "route": "out_of_scope" if ar["evidence_status"] == "out_of_scope" else "agentic_corrective_rag",
                 "evidence_status": ar["evidence_status"],
                 "citations": ar["citations"],
                 "recommended_department": ar["recommended_department"],
                 "actions": ar["actions"],
                 "followup_chips": ar.get("followup_chips") or [],
                 "mcp_verified_urls": ar["mcp_verified_urls"],
-                "progress_stage": "Adaptive & Corrective RAG completed",
+                "progress_stage": "Out-of-scope boundary" if ar["evidence_status"] == "out_of_scope" else "Adaptive & Corrective RAG completed",
                 "extra_trace": ar["trace"],
                 "extra_tokens": ar["tokens"],
                 "extra_offers": extra_offers,

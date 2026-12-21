@@ -968,7 +968,7 @@ function Session({
                         <div className="row">
                           <img width="27" src="/mark.svg" alt="" />
                           MissDesk{" "}
-                          {meta.evidence_status && (
+                          {meta.evidence_status && meta.evidence_status !== "out_of_scope" && (
                             <small
                               className={
                                 meta.evidence_status === "source_backed"
@@ -979,8 +979,9 @@ function Session({
                               {meta.evidence_status.replaceAll("_", " ")}
                             </small>
                           )}
-                          {(meta.knowledge_route === "time_sensitive_live" ||
-                            meta.mcp_verified_urls?.length > 0) && (
+                          {meta.evidence_status !== "out_of_scope" &&
+                            (meta.knowledge_route === "time_sensitive_live" ||
+                              meta.mcp_verified_urls?.length > 0) && (
                             <small className="tag">Live website MCP</small>
                           )}
                           {meta.reasoning_trace?.compute && (
@@ -992,9 +993,10 @@ function Session({
                             </small>
                           )}
                         </div>
-                        {(meta.requires_human_review ||
-                          (meta.evidence_status &&
-                            meta.evidence_status !== "source_backed")) && (
+                        {meta.evidence_status !== "out_of_scope" &&
+                          (meta.requires_human_review ||
+                            (meta.evidence_status &&
+                              meta.evidence_status !== "source_backed")) && (
                           <p className="soft-warn">
                             {meta.evidence_status === "human_review_required"
                               ? "Individual review recommended with the appropriate University of St. Thomas office."
@@ -1002,7 +1004,7 @@ function Session({
                           </p>
                         )}
                         <RichMessage text={m.content} />
-                        {meta.citations?.length > 0 && (
+                        {meta.evidence_status !== "out_of_scope" && meta.citations?.length > 0 && (
                           <section className="sources">
                             <h3>Sources</h3>
                             <div className="cite-grid">
@@ -1056,7 +1058,7 @@ function Session({
                             ))}
                           </div>
                         )}
-                        {meta.recommended_department && (
+                        {meta.evidence_status !== "out_of_scope" && meta.recommended_department && (
                           <div className="note dept-bar">
                             <GraduationCap />
                             <span>
@@ -1081,52 +1083,56 @@ function Session({
                           </details>
                         )}
                         <CardActions trace={meta.reasoning_trace}>
-                          <button
-                            className="plain"
-                            onClick={() =>
-                              openEmailComposer(
-                                meta.recommended_department?.department_id,
-                                meta.email_draft || undefined,
-                              )
-                            }
-                          >
-                            <Mail /> Draft email
-                          </button>
-                          <button
-                            className="plain"
-                            onClick={() => {
-                              const url =
-                                meta.recommended_department?.appointment_url ||
-                                "https://go.oncehub.com/USTGraduateAdmissions";
-                              window.open(url, "_blank", "noopener,noreferrer");
-                              tell(
-                                "Opened official scheduler — continue booking in the new tab (nothing booked here).",
-                              );
-                            }}
-                          >
-                            <CalendarDays /> Schedule appointment
-                          </button>
-                          <button
-                            className="plain"
-                            onClick={() =>
-                              openSalesforceModal(
-                                meta.recommended_department?.department_id,
-                                meta.reasoning_trace?.turn_plan?.active_program,
-                              )
-                            }
-                          >
-                            <UserPlus /> Connect with counselor
-                          </button>
-                          <button
-                            className="plain"
-                            onClick={() =>
-                              openHandoffSummary(
-                                meta.recommended_department?.department_id,
-                              )
-                            }
-                          >
-                            <FileText /> Prepare handoff summary
-                          </button>
+                          {meta.evidence_status !== "out_of_scope" && (
+                            <>
+                              <button
+                                className="plain"
+                                onClick={() =>
+                                  openEmailComposer(
+                                    meta.recommended_department?.department_id,
+                                    meta.email_draft || undefined,
+                                  )
+                                }
+                              >
+                                <Mail /> Draft email
+                              </button>
+                              <button
+                                className="plain"
+                                onClick={() => {
+                                  const url =
+                                    meta.recommended_department?.appointment_url ||
+                                    "https://go.oncehub.com/USTGraduateAdmissions";
+                                  window.open(url, "_blank", "noopener,noreferrer");
+                                  tell(
+                                    "Opened official scheduler — continue booking in the new tab (nothing booked here).",
+                                  );
+                                }}
+                              >
+                                <CalendarDays /> Schedule appointment
+                              </button>
+                              <button
+                                className="plain"
+                                onClick={() =>
+                                  openSalesforceModal(
+                                    meta.recommended_department?.department_id,
+                                    meta.reasoning_trace?.turn_plan?.active_program,
+                                  )
+                                }
+                              >
+                                <UserPlus /> Connect with counselor
+                              </button>
+                              <button
+                                className="plain"
+                                onClick={() =>
+                                  openHandoffSummary(
+                                    meta.recommended_department?.department_id,
+                                  )
+                                }
+                              >
+                                <FileText /> Prepare handoff summary
+                              </button>
+                            </>
+                          )}
                           <button
                             className="plain"
                             onClick={() =>

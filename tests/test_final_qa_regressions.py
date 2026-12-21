@@ -420,3 +420,41 @@ def test_salesforce_consent_gate_health_filter_and_10_student_isolation():
         assert len(client.get("/api/salesforce/leads?student=Maya").json()["leads"]) == 0
     finally:
         tmp.cleanup()
+
+
+def test_out_of_scope_weather_fast_path_and_ust_rankings_mcp():
+    """Verify out-of-scope weather queries run ZERO RAG/MCP calls with no department/citations,
+    and UST rankings queries boost facts/rankings sitemap URLs."""
+    import ust_mcp_server
+
+    tmp, client = _fresh_client()
+    try:
+        conv_id = client.post("/api/conversations/new", json={"student": "Chandu"}).json()["conversation_id"]
+        r = client.post(
+            "/chat",
+            json={
+                "student": "Chandu",
+                "message": "hey whats the temperature in st paul right now",
+                "conversation_id": conv_id,
+            },
+        )
+        assert r.status_code == 200
+        d = r.json()
+        assert d["evidence_status"] == "out_of_scope"
+        assert d["citations"] == []
+        assert d["recommended_department"] is None
+        assert d.get("mcp_verified_urls") == []
+        rt = d.get("reasoning_trace") or {}
+        assert rt.get("tools_executed") == []
+        assert rt.get("turn_plan", {}).get("intent") == "out_of_scope"
+        assert "university of st. thomas" in d["reply"].lower()
+
+        # Verify UST rankings sitemap discovery finds official facts/rankings/about pages
+        sm_hits = ust_mcp_server.discover_sitemap_urls("whats the ust ranking facts figures", max_urls=5)
+        assert len(sm_hits) > 0
+        assert any(
+            any(k in u.lower() for k in ("ranking", "facts", "figures", "about", "accolades"))
+            for u, _ in sm_hits
+        ), f"Expected rankings/facts URL in sitemap hits, got {sm_hits}"
+    finally:
+        tmp.cleanup()

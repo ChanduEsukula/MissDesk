@@ -289,6 +289,7 @@ HIGH_VALUE_PATH_SEGMENTS = {
     "registrar", "parking", "permit", "permits", "hours", "library", "libraries",
     "oiss", "international", "cpt", "opt", "employment", "jobs", "events", "faq",
     "graduation", "residency", "off-campus",
+    "ranking", "rankings", "facts", "figures", "accolades", "about", "us-news",
 }
 
 SITEMAP_TTL_SECONDS = 86400
@@ -387,6 +388,10 @@ def discover_sitemap_urls(
         "tuition": ["tuition", "aid", "fees"],
         "scholarships": ["tuition", "aid", "scholarships"],
         "housing": ["housing", "residence", "reslife"],
+        "ranking": ["rankings", "ranking", "facts", "figures", "accolades", "about", "us-news"],
+        "rankings": ["rankings", "ranking", "facts", "figures", "accolades", "about", "us-news"],
+        "ranked": ["rankings", "ranking", "facts", "figures", "accolades", "about"],
+        "rank": ["rankings", "ranking", "facts", "figures", "accolades", "about"],
     }
     expanded_tokens = set(q_tokens)
     for t in q_tokens:
@@ -714,11 +719,11 @@ def search_university_website(
     visited = set(excl_set)
 
     fact_pat = re.compile(
-        r"(?:\$\s*\d[\d,]*(?:\.\d{2})?|\b\d+\s*(?:courses?|credits?)\b|per\s+(?:credit|semester|year)|assistantship|scholarship|international|domestic|priority|target\s+submission\s+date|final\s+deadline|deadline|application|info(?:rmation)?\s+session|\b\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)|\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+\d{1,2}\b|\b(?:fall|spring|summer|j-?term)\s+(?:20\d{2}|semester|application)\b|\b(?:cpt|opt|f-?1|permit|hours|open|close)\b)",
+        r"(?:\$\s*\d[\d,]*(?:\.\d{2})?|#\d+|No\.\s*\d+|U\.S\.\s*News|\branked\b|\btop\s+\d+\b|\b\d+\s*(?:courses?|credits?)\b|per\s+(?:credit|semester|year)|assistantship|scholarship|international|domestic|priority|target\s+submission\s+date|final\s+deadline|deadline|application|info(?:rmation)?\s+session|\b\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)|\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+\d{1,2}\b|\b(?:fall|spring|summer|j-?term)\s+(?:20\d{2}|semester|application)\b|\b(?:cpt|opt|f-?1|permit|hours|open|close)\b)",
         re.I,
     )
     priority_link_re = re.compile(
-        r"\b(?:how\s+to\s+apply|apply|deadline|deadlines|tuition|rate|rates|fee|fees|aid|scholarship|faq|event|events|info\s+session|calendar|housing|employment|parking|permit|hours|cpt|opt|international)\b",
+        r"\b(?:how\s+to\s+apply|apply|deadline|deadlines|tuition|rate|rates|fee|fees|aid|scholarship|faq|event|events|info\s+session|calendar|housing|employment|parking|permit|hours|cpt|opt|international|ranking|rankings|facts|figures|accolades)\b",
         re.I,
     )
 
