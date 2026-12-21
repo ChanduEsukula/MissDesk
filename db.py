@@ -1,5 +1,6 @@
 """SQLite persistence, schema initialization, uniqueness constraints, and audit logs."""
 import json
+import re
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -149,7 +150,7 @@ CREATE TABLE IF NOT EXISTS context (
 CREATE TABLE IF NOT EXISTS conversations (
     conversation_id TEXT PRIMARY KEY,
     student TEXT NOT NULL,
-    title TEXT NOT NULL DEFAULT 'Admissions Conversation',
+    title TEXT NOT NULL DEFAULT 'New conversation',
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
@@ -222,6 +223,57 @@ CREATE TABLE IF NOT EXISTS eval_runs (
 """
 
 
+EMPTY_TITLE = "New conversation"
+LEGACY_TITLE = "Admissions Conversation"
+
+
+def conversation_title(message: str) -> str:
+    """Build a short, stable title locally, preserving names and course codes."""
+    text = " ".join(message.split()).strip(" *#_`")
+    text = re.sub(r"^(?:\d+[.)]\s+)?(?:(?:hi|hey|hello|btw)[,!:. ]+)*", "", text, flags=re.I)
+    text = text.strip(" ?!.\u201c\u201d\"'")
+    if not text:
+        return EMPTY_TITLE
+    if text.count('"') == 1:
+        text = text.replace('"', "")
+    text = re.sub(r"\b(?:i|ai|ust|seis|gpa|mba|cpt|opt)\b", lambda m: m[0].upper(), text, flags=re.I)
+    text = re.sub(r"\bm\.?s\.?\s+in\s+", "M.S. in ", text, flags=re.I)
+    text = re.sub(r"\bdata science\b", "Data Science", text, flags=re.I)
+    text = re.sub(r"\bwhats\b", "What's", text, flags=re.I)
+    text = re.sub(r"\b(?:tuituion|tuituin)\b", "tuition", text, flags=re.I)
+    text = re.sub(r"\bcoruse\b", "course", text, flags=re.I)
+    program = re.search(r"\bM\.S\. in (?:AI|Data Science)\b", text)
+    if program and re.search(r"\btuition\b", text, re.I) and re.search(r"\bdeadlines?\b", text, re.I):
+        return f"{program[0]} — Tuition & Deadlines"
+    text = text[0].upper() + text[1:]
+    if len(text) <= 55:
+        return text
+    cut = text.rfind(" ", 30, 55)
+    return text[:cut if cut != -1 else 54].rstrip(" ,;:-") + "…"
+
+
+def backfill_conversation_titles(conn: sqlite3.Connection) -> None:
+    """Match transcript order and ownership without changing conversation recency."""
+    rows = conn.execute(
+        """
+        SELECT c.conversation_id, m.content
+        FROM conversations c
+        LEFT JOIN (
+            SELECT conversation_id, student, MIN(id) AS first_id FROM messages
+            WHERE role = 'user' AND trim(content, char(9, 10, 13, 32)) <> ''
+            GROUP BY conversation_id, student
+        ) first_user USING (conversation_id, student)
+        LEFT JOIN messages m ON m.id = first_user.first_id
+        WHERE c.title = ?
+        """,
+        (LEGACY_TITLE,),
+    ).fetchall()
+    conn.executemany(
+        "UPDATE conversations SET title = ? WHERE conversation_id = ? AND title = ?",
+        ((conversation_title(content or ""), cid, LEGACY_TITLE) for cid, content in rows),
+    )
+
+
 def _ensure_migrations(conn: sqlite3.Connection) -> None:
     """Safely upgrade legacy MissDesk SQLite databases without losing existing rows."""
     # Check if legacy visits table lacks 'id' or 'status' columns.
@@ -273,6 +325,11 @@ def _ensure_migrations(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE messages ADD COLUMN conversation_id TEXT")
     if msg_cols and "metadata_json" not in msg_cols:
         conn.execute("ALTER TABLE messages ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'")
+
+    # This migration runs after legacy message columns have been added.
+    if conn.execute("PRAGMA user_version").fetchone()[0] == 0:
+        backfill_conversation_titles(conn)
+        conn.execute("PRAGMA user_version = 1")
 
 
 def _seed_students(conn: sqlite3.Connection) -> None:
@@ -416,7 +473,7 @@ def update_student_preferences(
     return prefs
 
 
-def create_conversation(conn: sqlite3.Connection, student_id: str, title: str = "Admissions Conversation") -> str:
+def create_conversation(conn: sqlite3.Connection, student_id: str, title: str = EMPTY_TITLE) -> str:
     import secrets
 
     conv_id = f"MD-{datetime.now(config.CENTRAL).strftime('%Y%m%d')}-{secrets.token_hex(4).upper()}"
@@ -472,7 +529,15 @@ def append_message(
         "INSERT INTO messages (conversation_id, student, role, content, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         (conversation_id, student_id, role, content, json.dumps(metadata or {}), now),
     )
-    conn.execute("UPDATE conversations SET updated_at = ? WHERE conversation_id = ?", (now, conversation_id))
+    title = conversation_title(content) if role == "user" else None
+    conn.execute(
+        """
+        UPDATE conversations SET updated_at = ?,
+            title = CASE WHEN title IN (?, ?) THEN COALESCE(?, title) ELSE title END
+        WHERE conversation_id = ? AND student = ?
+        """,
+        (now, EMPTY_TITLE, LEGACY_TITLE, title, conversation_id, student_id),
+    )
     return conversation_id
 
 
