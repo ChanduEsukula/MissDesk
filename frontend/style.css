@@ -1726,3 +1726,124 @@ button:active:not(:disabled),
     font-size: 17px;
   }
 }
+
+
+/* Safe Markdown rendering in assistant chat bubbles */
+.rich-msg p {
+  margin: 0 0 0.65rem 0;
+  line-height: 1.6;
+}
+.rich-msg p:last-child,
+.rich-msg ul:last-child {
+  margin-bottom: 0;
+}
+.rich-msg ul {
+  margin: 0.35rem 0 0.65rem 1.25rem;
+  padding: 0;
+  list-style: disc;
+}
+.rich-msg li {
+  margin: 0.25rem 0;
+  line-height: 1.55;
+}
+.rich-msg a {
+  color: var(--accent, #0f766e);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-word;
+}
+.rich-msg code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+/* Polished AI Email Concierge composer */
+.composer-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  width: 100%;
+}
+.composer-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+}
+.composer-field > label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+.composer-input,
+.composer-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.55rem 0.75rem;
+  border: 1.5px solid var(--rim);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.composer-textarea {
+  min-height: 185px;
+  resize: vertical;
+}
+.composer-input:focus,
+.composer-textarea:focus {
+  outline: none;
+  border-color: var(--accent, #0f766e);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #0f766e) 18%, transparent);
+}
+.composer-input[readonly] {
+  opacity: 0.85;
+  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+}
+.composer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--rim);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 3%, var(--paper));
+}
+.composer-toolbar-label {
+  font-weight: 600;
+  margin-right: 0.25rem;
+  opacity: 0.8;
+}
+.composer-chip {
+  padding: 0.32rem 0.65rem;
+  border: 1px solid var(--rim);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.composer-chip:hover:not(:disabled) {
+  border-color: var(--accent, #0f766e);
+}
+.composer-saved {
+  padding: 0.45rem 0.7rem;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, #0f766e 35%, transparent);
+  background: color-mix(in srgb, #0f766e 10%, transparent);
+  color: var(--ink);
+  font-size: 0.83rem;
+  font-weight: 500;
+}

@@ -1,4 +1,77 @@
 import { useState, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  const tokenRe =
+    /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`|(https?:\/\/[^\s<>()]+))/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let k = 0;
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    if (match[2] && match[3]) {
+      nodes.push(
+        <a key={k++} href={match[3]} target="_blank" rel="noopener noreferrer">
+          {match[2]}
+        </a>,
+      );
+    } else if (match[4]) {
+      nodes.push(<strong key={k++}>{match[4]}</strong>);
+    } else if (match[5]) {
+      nodes.push(<em key={k++}>{match[5]}</em>);
+    } else if (match[6]) {
+      nodes.push(<code key={k++}>{match[6]}</code>);
+    } else if (match[7]) {
+      const cleanUrl = match[7].replace(/[.,;!?]+$/, "");
+      const trailing = match[7].slice(cleanUrl.length);
+      nodes.push(
+        <a key={k++} href={cleanUrl} target="_blank" rel="noopener noreferrer">
+          {cleanUrl}
+        </a>,
+      );
+      if (trailing) nodes.push(trailing);
+    }
+    lastIndex = tokenRe.lastIndex;
+  }
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes;
+}
+
+function RichMessage({ text }: { text: string }) {
+  const blocks = (text || "").split(/\n\s*\n/).filter((b) => b.trim().length > 0);
+  return (
+    <div className="rich-msg">
+      {blocks.map((block, idx) => {
+        const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
+        const isList = lines.length > 0 && lines.every((l) => /^[-*•]\s+/.test(l));
+        if (isList) {
+          return (
+            <ul key={idx}>
+              {lines.map((l, j) => (
+                <li key={j}>{renderInlineMarkdown(l.replace(/^[-*•]\s+/, ""))}</li>
+              ))}
+            </ul>
+          );
+        }
+        return (
+          <p key={idx}>
+            {lines.map((l, j) => (
+              <span key={j}>
+                {j > 0 && <br />}
+                {renderInlineMarkdown(l)}
+              </span>
+            ))}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
 import {
   MessagesSquare,
   MessageCircle,
@@ -243,7 +316,15 @@ function Session({
       try {
         const d = await api("/chat", { student, message, conversation_id: id });
         offer((d.offers || []).map((o: Data) => ({ ...o, cid: id })));
-        if (d.email_draft) setComposer(d.email_draft);
+        if (d.email_draft) {
+          setComposer({
+            ...d.email_draft,
+            _savedNotice:
+              d.knowledge_route === "draft_revision"
+                ? "Draft updated in place from chat — review before sending."
+                : "Draft ready for review — nothing has been sent.",
+          });
+        }
         if (d.escalation_case) setHandoff(d.escalation_case);
         await load(d.conversation_id);
       } catch (e) {
@@ -294,7 +375,11 @@ function Session({
       });
       const json = await d.json();
       if (!d.ok) throw new Error(json.detail || "Could not update draft");
-      setComposer((prev: Data | null) => ({ ...(prev || {}), ...json }));
+      const notice = patchBody.tone
+        ? `Draft updated (${patchBody.tone === "standard" ? "regenerated" : patchBody.tone.replaceAll("_", " ")})`
+        : "Draft saved";
+      setComposer((prev: Data | null) => ({ ...(prev || {}), ...json, _savedNotice: notice }));
+      tell(notice);
       await refresh();
     } catch (e) {
       fail((e as Error).message);
@@ -659,7 +744,7 @@ function Session({
                               : "Some details may require confirmation with the official department."}
                           </p>
                         )}
-                        <p>{m.content}</p>
+                        <RichMessage text={m.content} />
                         {meta.citations?.map((c: Data, j: number) => (
                           <button
                             className="cite"
@@ -1200,24 +1285,29 @@ function Session({
           title="AI Email Concierge"
           close={() => setComposer(null)}
         >
-          <div style={{ display: "grid", gap: "0.65rem" }}>
-            <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-              <label>
+          <div className="composer-form">
+            <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "0.4rem" }}>
+              <small className="tag">
                 {composer.mode === "live" ? "Live Gmail Mode" : "Test Mode (Simulated)"} ·{" "}
                 {(composer.status || "ready_for_review").replaceAll("_", " ")}
-              </label>
+              </small>
               {composer.verified_source_url && (
                 <Official url={composer.verified_source_url} />
               )}
             </div>
-            <small>From: {composer.from_identity}</small>
-            <label>
-              Department
+            {composer._savedNotice && (
+              <div className="composer-saved" role="status">
+                {composer._savedNotice}
+              </div>
+            )}
+            <div className="composer-field">
+              <label htmlFor="composer-dept">Department</label>
               <select
+                id="composer-dept"
+                className="composer-input"
                 value={composer.department?.department_id || composer.department_id || "grad_admissions"}
                 disabled={sendingEmail || composer.status === "sent" || composer.status === "simulated_test_mode"}
                 onChange={(e) => updateComposerField({ department_id: e.target.value })}
-                style={{ width: "100%", marginTop: "0.25rem", padding: "0.45rem", borderRadius: "8px" }}
               >
                 {departments.map((dept: Data) => (
                   <option key={dept.department_id} value={dept.department_id}>
@@ -1225,38 +1315,45 @@ function Session({
                   </option>
                 ))}
               </select>
-            </label>
-            <small>
-              To:{" "}
-              <strong>
-                {composer.to_email || "No public inbox — copy draft into official contact webpage"}
-              </strong>
-            </small>
-            <label>
-              Subject
+            </div>
+            <div className="composer-field">
+              <label htmlFor="composer-to">To (Verified Department Inbox)</label>
               <input
+                id="composer-to"
+                className="composer-input"
+                readOnly
+                value={composer.to_email || "No public inbox — copy draft into official contact webpage"}
+              />
+              <small>From: {composer.from_identity}</small>
+            </div>
+            <div className="composer-field">
+              <label htmlFor="composer-subject">Subject</label>
+              <input
+                id="composer-subject"
+                className="composer-input"
                 value={composer.subject || ""}
                 disabled={sendingEmail || composer.status === "sent" || composer.status === "simulated_test_mode"}
-                onChange={(e) => setComposer({ ...composer, subject: e.target.value })}
-                style={{ width: "100%", marginTop: "0.25rem" }}
+                onChange={(e) => setComposer({ ...composer, subject: e.target.value, _savedNotice: "" })}
               />
-            </label>
-            <label>
-              Message (review &amp; edit before sending)
+            </div>
+            <div className="composer-field">
+              <label htmlFor="composer-body">Message (review &amp; edit before sending)</label>
               <textarea
-                rows={8}
+                id="composer-body"
+                className="composer-textarea"
+                rows={9}
                 value={composer.body || ""}
                 disabled={sendingEmail || composer.status === "sent" || composer.status === "simulated_test_mode"}
-                onChange={(e) => setComposer({ ...composer, body: e.target.value })}
-                style={{ width: "100%", marginTop: "0.25rem", padding: "0.55rem", borderRadius: "8px", fontFamily: "inherit" }}
+                onChange={(e) => setComposer({ ...composer, body: e.target.value, _savedNotice: "" })}
               />
-            </label>
-            <div className="row" style={{ flexWrap: "wrap", gap: "0.4rem" }}>
+            </div>
+            <div className="composer-toolbar" role="group" aria-label="AI rewrite controls">
+              <small className="composer-toolbar-label">AI Rewrite:</small>
               {(["shorter", "more_professional", "more_detailed", "standard"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
-                  className="plain"
+                  className="composer-chip"
                   disabled={sendingEmail || composer.status === "sent" || composer.status === "simulated_test_mode"}
                   onClick={() => updateComposerField({ tone: t })}
                 >
@@ -1265,7 +1362,20 @@ function Session({
               ))}
               <button
                 type="button"
-                className="plain"
+                className="composer-chip"
+                disabled={sendingEmail || composer.status === "sent" || composer.status === "simulated_test_mode"}
+                onClick={() =>
+                  updateComposerField({
+                    subject: composer.subject,
+                    body: composer.body,
+                  })
+                }
+              >
+                Save draft
+              </button>
+              <button
+                type="button"
+                className="composer-chip"
                 onClick={() =>
                   navigator.clipboard
                     .writeText(`To: ${composer.to_email}\nSubject: ${composer.subject}\n\n${composer.body}`)

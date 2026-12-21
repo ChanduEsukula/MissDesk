@@ -194,8 +194,13 @@ def update_memory_from_user_message(mem: ConversationMemory, message: str) -> Co
     if re.search(r"\bfrom\s+india\b", msg_no_greet, re.I) and "India" not in updated.student_background:
         updated.student_background = f"{updated.student_background} (from India)".strip()
 
-    # Campus-service topic detection (Housing, Employment, Health)
-    if HOUSING_RE.search(msg):
+    # Campus-service topic detection (Housing, Employment, Health) & explicit tuition pivot
+    if re.search(r"\b(?:tuition|undergrad|iundergrad|undergraduate)\b", msg, re.I) and not HOUSING_RE.search(msg):
+        _record_topic_transition(updated, "tuition_or_aid", is_pivot=is_pivot)
+        if re.search(r"\b(?:undergrad|iundergrad|undergraduate)\b", msg, re.I):
+            updated.intended_department_id = "undergrad_admissions"
+            updated.intended_program = "Undergraduate"
+    elif HOUSING_RE.search(msg):
         _record_topic_transition(updated, "housing", is_pivot=is_pivot)
         updated.intended_department_id = "housing"
         if is_pivot:
@@ -372,8 +377,10 @@ def build_turn_plan(message: str, mem: ConversationMemory, recent_messages: List
             course_title_hints.append(tm.group(1).strip())
 
     # 3. Campus-Service Memory-First Routing (Housing, Student Employment, Health Services)
-    # Prevents "how much per month?" / "how much do they pay?" from drifting to tuition_or_aid!
-    if mem.active_topic == "housing" or HOUSING_RE.search(msg):
+    # Prevents "how much per month?" / "how much do they pay?" from drifting to tuition_or_aid,
+    # while allowing an explicit "tuition" / "undergrad" question to pivot cleanly out of housing!
+    explicit_tuition_pivot = bool(re.search(r"\b(?:tuition|undergrad|iundergrad|undergraduate|financial\s+aid|scholarship)\b", low)) and not HOUSING_RE.search(msg)
+    if (mem.active_topic == "housing" and not explicit_tuition_pivot) or HOUSING_RE.search(msg):
         if re.search(r"\b(?:how\s+much|cost|price|rate|per\s+month|rent|fee)\b", low):
             facts = ["housing_rates"]
         elif re.search(r"\b(?:off[- ]?campus|residency|required\s+to\s+live)\b", low):
@@ -719,11 +726,11 @@ def _compute_deterministic_tuition_note(plan: TurnPlan, combined_text: str) -> s
     """Perform deterministic Python multiplication when verified rate and credits are both present (Issue 20)."""
     if "tuition_or_aid" not in plan.requested_facts:
         return ""
-    rate_m = re.search(r"\$\s*(1,\d{3})\s*(?:per\s+credit|/credit|per\s+semester\s+credit)?", combined_text, re.I)
-    cred_m = re.search(r"\b(30|33|36)\s*(?:graduate\s+)?(?:semester\s+)?credits\b", combined_text, re.I)
+    rate_m = re.search(r"\$\s*(1,\d{3})(?:\.00)?", combined_text, re.I)
+    cred_m = re.search(r"\b(30|33|36)\s*(?:graduate\s+)?(?:semester\s+)?credits?\b|\(\s*(30|33|36)\s*credit", combined_text, re.I)
     if rate_m and cred_m:
         rate = int(rate_m.group(1).replace(",", ""))
-        creds = int(cred_m.group(1))
+        creds = int(cred_m.group(1) or cred_m.group(2))
         total = rate * creds
         return (
             f"VERIFIED DETERMINISTIC MATH: {creds} credits × ${rate:,}/credit = **${total:,}** estimated tuition "
@@ -1060,6 +1067,8 @@ def run_agentic_rag_turn(
             f"{(p.get('parent_text') or p['text'])[:750]}"
         )
 
+    # Place verified Live Website MCP citations BEFORE local RAG passages so live tuition/housing/events chips are never sliced off!
+    mcp_citations: List[Dict[str, Any]] = []
     for i, m in enumerate(mcp_results[:3]):
         if plan.primary_intent == "career_comparison":
             if m.get("status") == "ok":
@@ -1067,7 +1076,7 @@ def run_agentic_rag_turn(
                     f"[VERIFIED BLS OOH] {m.get('label')} ({m.get('url')}): "
                     f"Median Annual Wage={m.get('median_annual_wage')}, Projected Growth={m.get('projected_growth')}"
                 )
-                citations.append(
+                mcp_citations.append(
                     {
                         "document_id": "bls-ooh-live",
                         "chunk_id": f"bls::{i}",
@@ -1086,7 +1095,7 @@ def run_agentic_rag_turn(
             else:
                 evidence_blocks.append(f"[BLS OOH UNAVAILABLE] {m.get('label')}: {m.get('reason')} ({m.get('url')})")
         elif m.get("excerpt"):
-            citations.append(
+            mcp_citations.append(
                 {
                     "document_id": "ust-live-web-mcp",
                     "chunk_id": f"mcp::{i}",
@@ -1104,10 +1113,13 @@ def run_agentic_rag_turn(
                 }
             )
             evidence_blocks.append(
-                f"[LIVE OFFICIAL WEBPAGE] {m.get('title')} ({m.get('url')})\n{m.get('excerpt', '')[:850]}"
+                f"[LIVE OFFICIAL WEBPAGE] {m.get('title')} ({m.get('url')})\n{m.get('excerpt', '')[:1200]}"
             )
 
-    citations = _deduplicate_citations(citations)
+    if mcp_citations:
+        citations = _deduplicate_citations(mcp_citations + citations)
+    else:
+        citations = _deduplicate_citations(citations)
 
     # Deterministic tuition math if both verified rate & credit count are present
     math_note = _compute_deterministic_tuition_note(plan, "\n".join(evidence_blocks))
@@ -1139,6 +1151,11 @@ def run_agentic_rag_turn(
         extra_rules += "\nHOUSING RATES RULE: Report Residence Life semester/academic-year rates from the verified webpage/PDF. If giving a monthly estimate, explicitly label it an estimate and note that exact monthly cost depends on the room type and contract length."
     if plan.department_id == "student_employment":
         extra_rules += "\nSTUDENT EMPLOYMENT RULE: Mention the University of St. Thomas Student Employment / Jobs page (https://www.stthomas.edu/jobs/ and https://www.stthomas.edu/financialaid/student-employment/). Do not fabricate current job openings or hourly wages if not listed in the verified text."
+    if plan.primary_intent == "course_lookup" and course_records:
+        extra_rules += (
+            "\nEXACT COURSE LOOKUP RULE: Answer concisely in 1-2 sentences ONLY about the matched course(s) from the VERIFIED COURSE RECORD. "
+            "Do NOT speculate, hedge, or mention total degree credits for unrelated programs."
+        )
     if already_shared_contact and not plan.one_sentence_only:
         extra_rules += "\nNO CONTACT DUMP: You already shared this department's full phone/email/website in the previous turn. Lead immediately with the new information and do NOT repeat the full contact block verbatim."
 
@@ -1205,7 +1222,8 @@ def run_agentic_rag_turn(
             re.I,
         )
     )
-    if course_records and not ev.missing_facts and not admits_gap:
+    # Exact SQLite course lookup hits that satisfy all requested facts are ALWAYS `source_backed`!
+    if course_records and not ev.missing_facts:
         evidence_status = "source_backed"
     elif plan.primary_intent == "campus_service_contact":
         evidence_status = "source_backed"

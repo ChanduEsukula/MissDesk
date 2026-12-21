@@ -505,16 +505,36 @@ def search_university_website(query: str, max_results: int = 4) -> str:
     def _score_and_append(label: str, url: str, res: Dict[str, Any]):
         if res.get("status") == "ok":
             txt = res.get("text", "")
-            lines = [ln for ln in txt.splitlines() if ln.strip()]
+            lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+            # Preserve structured fact lines (dollar amounts, per-credit/semester rates, credit counts, dates/times, assistantships)
+            # together with their immediately preceding label line so isolated table cells like "$1,390.00" never lose context!
+            fact_pat = re.compile(
+                r"(?:\$\s*\d[\d,]*(?:\.\d{2})?|\b\d+\s*(?:courses?|credits?)\b|per\s+(?:credit|semester|year)|assistantship|scholarship|international|info(?:rmation)?\s+session|\b\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b)",
+                re.I,
+            )
+            fact_lines: List[str] = []
+            seen_ln = set()
+            for idx, ln in enumerate(lines):
+                if fact_pat.search(ln):
+                    ctx_ln = f"{lines[idx - 1]}: {ln}" if (idx > 0 and len(ln) < 35 and len(lines[idx - 1]) < 90) else ln
+                    if ctx_ln not in seen_ln:
+                        seen_ln.add(ctx_ln)
+                        fact_lines.append(ctx_ln)
+
             scored_lines = sorted(
                 lines,
                 key=lambda ln: (
                     sum(1 for t in q_tokens if t in ln.lower())
-                    + (2 if re.search(r"\b(?:\d{1,2}:\d{2}|\$\d|a\.?m\.?|p\.?m\.?|deadline|fall|spring|credit|tuition)\b", ln, re.I) else 0)
+                    + (3 if "$" in ln else 0)
+                    + (2 if fact_pat.search(ln) else 0)
                 ),
                 reverse=True,
             )
-            excerpt = " | ".join(scored_lines[:6])[:900] or txt[:600]
+            merged: List[str] = []
+            for ln in fact_lines[:10] + scored_lines[:8]:
+                if ln not in merged:
+                    merged.append(ln)
+            excerpt = " | ".join(merged)[:1600] or txt[:900]
             pages.append(
                 {
                     "label": label,
@@ -525,12 +545,13 @@ def search_university_website(query: str, max_results: int = 4) -> str:
                     "excerpt": excerpt,
                 }
             )
-            # Collect promising same-domain links for bounded follow-up (e.g. "Hours", "Tuition", "Calendar")
+            # Collect promising same-domain links for bounded follow-up (rate sheets, FAQs, tuition, events)
+            priority_link_re = re.compile(r"\b(?:tuition|rate|rates|fee|fees|aid|scholarship|faq|event|events|info\s+session|calendar|housing|employment)\b", re.I)
             for lnk in (res.get("links") or []):
                 l_hay = (lnk["label"] + " " + lnk["url"]).lower()
                 if any(bad in lnk["url"].lower() for bad in OFF_TOPIC_URL_FRAGMENTS):
                     continue
-                if any(t in l_hay for t in q_tokens) and lnk["url"] not in visited:
+                if (priority_link_re.search(l_hay) or any(t in l_hay for t in q_tokens)) and lnk["url"] not in visited:
                     followed_links.append((lnk["label"], lnk["url"]))
         else:
             pages.append({"label": label, "url": url, "status": res.get("status"), "reason": res.get("reason", "Unavailable")})
