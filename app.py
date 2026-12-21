@@ -26,6 +26,7 @@ import llm_provider
 import mcp_client
 import pdf_export
 import rag
+import salesforce_client
 import tools
 
 app = FastAPI(title="MissDesk · University of St. Thomas AI Student Services Assistant")
@@ -80,6 +81,24 @@ class DirectCancelReq(StudentReq):
 
 class RetryEmailReq(StudentReq):
     pass
+
+
+class SalesforcePreviewReq(StudentReq):
+    conversation_id: str = ""
+    intended_program: str = ""
+    department_id: str = "grad_admissions"
+
+
+class SalesforceLeadCreateReq(StudentReq):
+    conversation_id: str = ""
+    full_name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=160)
+    phone: str = Field(default="", max_length=40)
+    intended_program: str = Field(default="", max_length=140)
+    inquiry_topic: str = Field(default="", max_length=300)
+    department_id: str = Field(default="grad_admissions", max_length=60)
+    consent_granted: bool = False
+    consent_hash: str = ""
 
 
 # ==============================================================================
@@ -531,6 +550,65 @@ def email_conversation_transcript(conversation_id: str, req: EmailTranscriptReq)
     }
 
 
+@app.get("/api/students")
+def list_demo_students():
+    """Return the 10 seeded synthetic demo student profiles in canonical order."""
+    canonical = [s["student_id"] for s in db.SEED_STUDENTS]
+    placeholders = ",".join("?" for _ in canonical)
+    with db.connect() as conn:
+        rows = conn.execute(
+            f"SELECT student_id, full_name, email, program, timezone FROM students WHERE student_id IN ({placeholders})",
+            canonical,
+        ).fetchall()
+    by_id = {r["student_id"]: {**dict(r), "name": r["student_id"]} for r in rows}
+    return {"students": [by_id[sid] for sid in canonical if sid in by_id]}
+
+
+@app.post("/api/salesforce/preview")
+def preview_salesforce_lead(req: SalesforcePreviewReq):
+    """Build a reviewable Salesforce Lead preview with ethical consent notice & SHA-256 hash (writes nothing)."""
+    try:
+        return salesforce_client.prepare_lead_preview(
+            student=req.student,
+            conversation_id=req.conversation_id,
+            intended_program=req.intended_program,
+            department_id=req.department_id,
+        )
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc))
+
+
+@app.post("/api/salesforce/lead")
+def create_salesforce_lead(req: SalesforceLeadCreateReq):
+    """Create a Salesforce Admissions Lead ONLY with explicit human consent + valid SHA-256 hash."""
+    try:
+        # Recompute consent hash on server only if client submitted matching preview hash;
+        # if client edited fields, client calls /api/salesforce/hash or we validate exact hash match.
+        return salesforce_client.create_consented_lead(
+            student=req.student,
+            conversation_id=req.conversation_id,
+            full_name=req.full_name,
+            email=req.email,
+            phone=req.phone,
+            intended_program=req.intended_program,
+            inquiry_topic=req.inquiry_topic,
+            consent_granted=req.consent_granted,
+            consent_hash=req.consent_hash,
+            department_id=req.department_id,
+        )
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, f"Salesforce integration error: {exc}")
+
+
+@app.get("/api/salesforce/leads")
+def list_salesforce_leads(student: str):
+    return {"student": student, "leads": salesforce_client.list_student_leads(student)}
+
+
 @app.get("/api/profile")
 def student_profile(student: str):
     with db.connect() as conn:
@@ -707,10 +785,16 @@ def get_telemetry(student: str, limit: int = 12):
         # Live governance telemetry from SQLite
         drafts_created = 0
         drafts_sent = 0
+        sf_leads_created = 0
         try:
             email_concierge.ensure_tables(conn)
             drafts_created = int(conn.execute("SELECT COUNT(*) FROM email_drafts WHERE student=?", (student,)).fetchone()[0])
             drafts_sent = int(conn.execute("SELECT COUNT(*) FROM email_drafts WHERE student=? AND status IN ('sent','simulated_test_mode')", (student,)).fetchone()[0])
+        except Exception:
+            pass
+        try:
+            salesforce_client.ensure_tables(conn)
+            sf_leads_created = int(conn.execute("SELECT COUNT(*) FROM salesforce_leads WHERE student=?", (student,)).fetchone()[0])
         except Exception:
             pass
         audit_list = list(map(dict, audits))
@@ -744,6 +828,7 @@ def get_telemetry(student: str, limit: int = 12):
     governance_summary = {
         "drafts_created": drafts_created,
         "drafts_sent": drafts_sent,
+        "salesforce_leads_created": sf_leads_created,
         "auto_sends_blocked": sum(1 for a in audit_list if a.get("decision") == "blocked" and "email" in str(a.get("tool_name") or "")),
         "prompt_injections_blocked": sum(1 for a in audit_list if a.get("event_type") == "prompt_injection"),
         "cross_student_denied": sum(1 for a in audit_list if a.get("decision") == "denied" and "cross_student" in str(a.get("event_type") or "")),

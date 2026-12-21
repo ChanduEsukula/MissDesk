@@ -303,3 +303,120 @@ def test_reasoning_trace_and_safe_live_gmail_demo_redirect(monkeypatch):
         assert "[MissDesk Live Demo" in decoded and "gradsoftware@stthomas.edu" in decoded
     finally:
         tmp.cleanup()
+
+
+def test_salesforce_consent_gate_health_filter_and_10_student_isolation():
+    """Verify (a) LLM cannot auto-create Salesforce leads without explicit SHA-256 consent,
+    (b) unrelated health context is stripped from CRM lead descriptions, and
+    (c) all 10 seeded student profiles stay strictly isolated."""
+    import tools
+    import salesforce_client
+
+    tmp, client = _fresh_client()
+    try:
+        # 1. Verify 10 synthetic student profiles are seeded and returned via /api/students
+        r_stu = client.get("/api/students")
+        assert r_stu.status_code == 200
+        names = [s["name"] for s in r_stu.json()["students"]]
+        expected_10 = ["Chandu", "Maya", "Alex", "Priya", "Jordan", "Luis", "Sam", "Noor", "Emma", "Kai"]
+        for n in expected_10:
+            assert n in names, f"Missing seeded student {n}"
+        assert len(names) == 10
+
+        # 2. LLM tool registry MUST NOT expose any Salesforce lead creation tool
+        exposed_tools = set(tools.AGENT_TOOL_REGISTRY.keys())
+        assert not any("salesforce" in t.lower() or "lead" in t.lower() for t in exposed_tools)
+
+        # 3. Health-to-housing privacy pivot strips immunization/clinic context from Salesforce preview
+        luis_conv = client.post("/api/conversations/new", json={"student": "Luis"}).json()["conversation_id"]
+        with db.connect() as conn:
+            db.append_message(conn, "Luis", "user", "i need an immunization appt at the clinic", conversation_id=luis_conv)
+            db.append_message(conn, "Luis", "assistant", "Contact Center for Well-Being for immunizations.", conversation_id=luis_conv)
+            db.append_message(conn, "Luis", "user", "actually nvm, tell me about grad housing and ms software management", conversation_id=luis_conv)
+            db.append_message(conn, "Luis", "assistant", "Here is Residence Life housing info.", conversation_id=luis_conv)
+
+        r_prev = client.post(
+            "/api/salesforce/preview",
+            json={"student": "Luis", "conversation_id": luis_conv, "department_id": "seis"},
+        )
+        assert r_prev.status_code == 200
+        prev = r_prev.json()
+        assert "immunization" not in prev["inquiry_topic"].lower()
+        assert "clinic" not in prev["inquiry_topic"].lower()
+        assert "well-being" not in prev["inquiry_topic"].lower()
+        assert "opt out" in prev["consent_notice"].lower()
+        assert "excluded" in prev["consent_notice"].lower()
+
+        # 4. Cross-student HTTP 403 isolation on preview and lead creation
+        r_forbid = client.post(
+            "/api/salesforce/preview",
+            json={"student": "Maya", "conversation_id": luis_conv},
+        )
+        assert r_forbid.status_code == 403
+
+        # 5. Unconsented lead submission MUST be hard-blocked (HTTP 403)
+        r_no_consent = client.post(
+            "/api/salesforce/lead",
+            json={
+                "student": "Luis",
+                "conversation_id": luis_conv,
+                "full_name": prev["full_name"],
+                "email": prev["email"],
+                "phone": "(651) 555-0199",
+                "intended_program": prev["intended_program"],
+                "inquiry_topic": prev["inquiry_topic"],
+                "department_name": prev["department_name"],
+                "consent_granted": False,
+                "consent_hash": prev["consent_hash"],
+            },
+        )
+        assert r_no_consent.status_code == 403
+
+        # 6. Mismatched SHA-256 consent hash MUST be hard-blocked (HTTP 409)
+        r_bad_hash = client.post(
+            "/api/salesforce/lead",
+            json={
+                "student": "Luis",
+                "conversation_id": luis_conv,
+                "full_name": prev["full_name"],
+                "email": prev["email"],
+                "phone": "(651) 555-0199",
+                "intended_program": prev["intended_program"],
+                "inquiry_topic": prev["inquiry_topic"],
+                "department_name": prev["department_name"],
+                "consent_granted": True,
+                "consent_hash": "000000000000000000000000",
+            },
+        )
+        assert r_bad_hash.status_code == 409
+
+        # 7. Valid explicit consent + matching SHA-256 hash succeeds in Sandbox Mode
+        valid_hash = salesforce_client.compute_consent_hash(
+            prev["full_name"], prev["email"], "(651) 555-0199", prev["intended_program"], prev["inquiry_topic"]
+        )
+        r_ok = client.post(
+            "/api/salesforce/lead",
+            json={
+                "student": "Luis",
+                "conversation_id": luis_conv,
+                "full_name": prev["full_name"],
+                "email": prev["email"],
+                "phone": "(651) 555-0199",
+                "intended_program": prev["intended_program"],
+                "inquiry_topic": prev["inquiry_topic"],
+                "department_name": prev["department_name"],
+                "consent_granted": True,
+                "consent_hash": valid_hash,
+            },
+        )
+        assert r_ok.status_code == 200
+        lead = r_ok.json()
+        assert lead["lead_id"].startswith("SF-LEAD-")
+        assert lead["mode"] == "salesforce_sandbox_test"
+        assert "immunization" not in lead["inquiry_topic"].lower()
+
+        # 8. Strict per-student lead isolation: Luis sees 1 lead, Maya sees 0 leads
+        assert len(client.get("/api/salesforce/leads?student=Luis").json()["leads"]) == 1
+        assert len(client.get("/api/salesforce/leads?student=Maya").json()["leads"]) == 0
+    finally:
+        tmp.cleanup()

@@ -234,9 +234,9 @@ export function Governance({ status, data, audit, proposal, refresh }: Data) {
   const gs = data.governance_summary || {};
   const guardrails = [
     {
-      name: "SHA-256 Email Approval Gate",
+      name: "SHA-256 Email & CRM Consent Gate",
       status: "Active",
-      detail: `${gs.drafts_created ?? 0} drafts · ${gs.drafts_sent ?? 0} sent · ${gs.auto_sends_blocked ?? 0} auto-sends blocked`,
+      detail: `${gs.drafts_created ?? 0} drafts · ${gs.drafts_sent ?? 0} sent · ${gs.salesforce_leads_created ?? 0} CRM leads · ${gs.auto_sends_blocked ?? 0} blocked`,
     },
     {
       name: "Verified 26-Office Recipient Allowlist",
@@ -753,7 +753,7 @@ export function Lab({ report }: Data) {
     <>
       <article className="panel svg-card">
         <div className="svg-card-head">
-          <h3>Verified Evaluation Gauges (Commit e734e42)</h3>
+          <h3>Verified Evaluation Gauges</h3>
           <small className="tag">Test Mode · 0 Unauthorized Writes</small>
         </div>
         <div className="ring-grid">
@@ -802,6 +802,10 @@ export function Lab({ report }: Data) {
           ))}
         </div>
       </article>
+      <h2>Legacy Local Llama 3.2 3B Baseline</h2>
+      <p>
+        Historical 32-case local Llama 3.2 3B reliability study (31/32 passed) retained for comparison against the current Gemini 30/30 Live QA Audit above.
+      </p>
       <select
         aria-label="Evaluation run"
         value={selected}
@@ -812,7 +816,7 @@ export function Lab({ report }: Data) {
         }}
       >
         <option value={0}>
-          Local model · {new Date(model.generated_at).toLocaleString()}
+          Legacy Local Llama 3.2 3B Baseline · {new Date(model.generated_at).toLocaleString()}
         </option>
         {runs.map((r, i) => (
           <option key={r.id} value={i + 1}>

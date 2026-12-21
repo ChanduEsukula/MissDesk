@@ -204,7 +204,42 @@ import {
   CheckCircle2,
   LoaderCircle,
   Clock3,
+  UserPlus,
 } from "lucide-react";
+
+const DEFAULT_STUDENTS: Data[] = [
+  { name: "Chandu", full_name: "Chandu Esukula", program: "M.S. in Artificial Intelligence" },
+  { name: "Maya", full_name: "Maya Patel", program: "M.S. in Data Science" },
+  { name: "Alex", full_name: "Alex Rivera", program: "M.S. in Software Engineering" },
+  { name: "Priya", full_name: "Priya Nair", program: "M.S. in Mechanical Engineering" },
+  { name: "Jordan", full_name: "Jordan Brooks", program: "Undergraduate (Prospective)" },
+  { name: "Luis", full_name: "Luis Morales", program: "M.S. in Software Management" },
+  { name: "Sam", full_name: "Samira Al-Mansoor", program: "M.S. in Mechanical Engineering" },
+  { name: "Noor", full_name: "Noor Hassan", program: "M.A. in Music Education" },
+  { name: "Emma", full_name: "Emma Lindqvist", program: "MBA (Opus College of Business)" },
+  { name: "Kai", full_name: "Kai Chen", program: "M.S. in Electrical Engineering" },
+];
+
+async function sha256ConsentHash(
+  fullName: string,
+  email: string,
+  phone: string,
+  program: string,
+  topic: string,
+): Promise<string> {
+  const payload = [
+    (fullName || "").trim(),
+    (email || "").trim().toLowerCase(),
+    (phone || "").trim(),
+    (program || "").trim(),
+    (topic || "").trim(),
+  ].join("|");
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+  const hex = Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return hex.slice(0, 24);
+}
 import {
   Brand,
   Theme,
@@ -288,10 +323,14 @@ function Session({
     [offers, offer] = useState<Data[]>([]),
     [move, reschedule] = useState<Data | null>(null),
     [departments, setDepartments] = useState<Data[]>([]),
-    [inquiries, setInquiries] = useState<Data>({ email_drafts: [], escalation_cases: [] }),
+    [students, setStudents] = useState<Data[]>(DEFAULT_STUDENTS),
+    [inquiries, setInquiries] = useState<Data>({ email_drafts: [], escalation_cases: [], salesforce_leads: [] }),
     [composer, setComposer] = useState<Data | null>(null),
     [sendingEmail, setSendingEmail] = useState(false),
-    [handoff, setHandoff] = useState<Data | null>(null);
+    [handoff, setHandoff] = useState<Data | null>(null),
+    [sfLead, setSfLead] = useState<Data | null>(null),
+    [sfConsent, setSfConsent] = useState(false),
+    [submittingLead, setSubmittingLead] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null),
     end = useRef<HTMLDivElement>(null),
     content = useRef<HTMLElement>(null);
@@ -356,6 +395,9 @@ function Session({
   }
   useEffect(() => {
     api("/api/departments").then((d) => setDepartments(d.departments || [])).catch(() => {});
+    api("/api/students").then((d) => {
+      if (d.students?.length) setStudents(d.students);
+    }).catch(() => {});
     task("Opening workspace", async () => {
       await load();
       await refresh();
@@ -543,6 +585,52 @@ function Session({
       setHandoff(c);
       await refresh();
     });
+  }
+  async function openSalesforceModal(department_id?: string, program?: string) {
+    if (!id) return;
+    setSfConsent(false);
+    task("Preparing counselor inquiry", async () => {
+      const preview = await api("/api/salesforce/preview", {
+        student,
+        conversation_id: id,
+        department_id: department_id || null,
+        intended_program: program || null,
+      });
+      setSfLead(preview);
+    });
+  }
+  async function submitSalesforceLead() {
+    if (!sfLead || !sfConsent || submittingLead || !id) return;
+    setSubmittingLead(true);
+    fail("");
+    try {
+      const consent_hash = await sha256ConsentHash(
+        sfLead.full_name,
+        sfLead.email,
+        sfLead.phone || "",
+        sfLead.intended_program,
+        sfLead.inquiry_topic,
+      );
+      const res = await api("/api/salesforce/lead", {
+        student,
+        conversation_id: id,
+        full_name: sfLead.full_name,
+        email: sfLead.email,
+        phone: sfLead.phone || "",
+        intended_program: sfLead.intended_program,
+        inquiry_topic: sfLead.inquiry_topic,
+        department_name: sfLead.department_name || "University of St. Thomas Admissions",
+        consent_granted: true,
+        consent_hash,
+      });
+      setSfLead({ ...sfLead, ...res, _created: true });
+      tell(res.message || `Counselor inquiry created (${res.lead_id}).`);
+      await refresh();
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      setSubmittingLead(false);
+    }
   }
   function approve(
     title: string,
@@ -996,6 +1084,17 @@ function Session({
                           <button
                             className="plain"
                             onClick={() =>
+                              openSalesforceModal(
+                                meta.recommended_department?.department_id,
+                                meta.reasoning_trace?.turn_plan?.active_program,
+                              )
+                            }
+                          >
+                            <UserPlus /> Connect with counselor
+                          </button>
+                          <button
+                            className="plain"
+                            onClick={() =>
                               openHandoffSummary(
                                 meta.recommended_department?.department_id,
                               )
@@ -1026,9 +1125,22 @@ function Session({
               <>
                 {history(conversations)}
                 {(inquiries.email_drafts?.length > 0 ||
-                  inquiries.escalation_cases?.length > 0) && (
+                  inquiries.escalation_cases?.length > 0 ||
+                  inquiries.salesforce_leads?.length > 0) && (
                   <section className="panel" style={{ marginTop: "1rem" }}>
                     <label>Student Inquiry History</label>
+                    {inquiries.salesforce_leads?.map((ld: Data) => (
+                      <div key={ld.lead_id} className="row" style={{ justifyContent: "space-between", padding: "0.4rem 0" }}>
+                        <span>
+                          <strong>Salesforce CRM Lead · {ld.lead_id}</strong> · {ld.intended_program}
+                          <br />
+                          <small>
+                            {ld.department_name} · {ld.mode === "salesforce_live" ? "Live Salesforce" : "Sandbox Mode"} · Consented
+                          </small>
+                        </span>
+                        <span className="tag">Created</span>
+                      </div>
+                    ))}
                     {inquiries.email_drafts?.map((d: Data) => (
                       <div key={d.draft_id} className="row" style={{ justifyContent: "space-between", padding: "0.4rem 0" }}>
                         <span>
@@ -1242,8 +1354,10 @@ function Session({
                     disabled={!!busy}
                     onChange={(e) => select(e.target.value)}
                   >
-                    {["Chandu", "Maya", "Alex"].map((s) => (
-                      <option key={s}>{s}</option>
+                    {students.map((s: Data) => (
+                      <option key={s.name} value={s.name}>
+                        {s.name} — {s.program}
+                      </option>
                     ))}
                   </select>
                   <p>
@@ -1591,6 +1705,114 @@ function Session({
                     <Mail /> {sendingEmail ? "Sending..." : "Send email"}
                   </button>
                 )}
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {sfLead && (
+        <Dialog
+          title="Connect with a Counselor (Salesforce CRM)"
+          close={() => setSfLead(null)}
+        >
+          <div className="composer-form">
+            <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "0.4rem" }}>
+              <small className="tag">
+                {sfLead.mode === "salesforce_live"
+                  ? "Live Salesforce REST API"
+                  : "Salesforce Sandbox / Test Mode"}
+              </small>
+              {sfLead.lead_id && <small className="tag">{sfLead.lead_id}</small>}
+            </div>
+            <div className="sf-consent-box">
+              <strong>Responsible &amp; Ethical AI Consent Notice:</strong>{" "}
+              {sfLead.consent_notice}
+            </div>
+            {sfLead._created ? (
+              <div className="composer-saved" role="status">
+                <strong>Lead Created ({sfLead.lead_id})</strong> — {sfLead.message}
+              </div>
+            ) : (
+              <>
+                <div className="composer-field">
+                  <label htmlFor="sf-name">Full Name</label>
+                  <input
+                    id="sf-name"
+                    className="composer-input"
+                    value={sfLead.full_name || ""}
+                    disabled={submittingLead}
+                    onChange={(e) => setSfLead({ ...sfLead, full_name: e.target.value })}
+                  />
+                </div>
+                <div className="composer-field">
+                  <label htmlFor="sf-email">Email</label>
+                  <input
+                    id="sf-email"
+                    type="email"
+                    className="composer-input"
+                    value={sfLead.email || ""}
+                    disabled={submittingLead}
+                    onChange={(e) => setSfLead({ ...sfLead, email: e.target.value })}
+                  />
+                </div>
+                <div className="composer-field">
+                  <label htmlFor="sf-phone">Phone (Optional)</label>
+                  <input
+                    id="sf-phone"
+                    className="composer-input"
+                    placeholder="(651) 555-0199"
+                    value={sfLead.phone || ""}
+                    disabled={submittingLead}
+                    onChange={(e) => setSfLead({ ...sfLead, phone: e.target.value })}
+                  />
+                </div>
+                <div className="composer-field">
+                  <label htmlFor="sf-program">Intended Program</label>
+                  <input
+                    id="sf-program"
+                    className="composer-input"
+                    value={sfLead.intended_program || ""}
+                    disabled={submittingLead}
+                    onChange={(e) => setSfLead({ ...sfLead, intended_program: e.target.value })}
+                  />
+                </div>
+                <div className="composer-field">
+                  <label htmlFor="sf-topic">Brief Inquiry Topic (Health/Sensitive turns excluded)</label>
+                  <textarea
+                    id="sf-topic"
+                    className="composer-textarea"
+                    rows={3}
+                    value={sfLead.inquiry_topic || ""}
+                    disabled={submittingLead}
+                    onChange={(e) => setSfLead({ ...sfLead, inquiry_topic: e.target.value })}
+                  />
+                </div>
+                <label className="sf-consent-check">
+                  <input
+                    type="checkbox"
+                    checked={sfConsent}
+                    disabled={submittingLead}
+                    onChange={(e) => setSfConsent(e.target.checked)}
+                  />
+                  <span>
+                    I consent to share these details with UST Admissions for follow-up.
+                  </span>
+                </label>
+              </>
+            )}
+            <div className="row" style={{ justifyContent: "flex-end", gap: "0.5rem" }}>
+              <button type="button" onClick={() => setSfLead(null)}>
+                {sfLead._created ? "Close" : "Cancel"}
+              </button>
+              {!sfLead._created && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!sfConsent || submittingLead}
+                  onClick={submitSalesforceLead}
+                >
+                  <UserPlus /> {submittingLead ? "Creating Lead..." : "Confirm & Create Lead"}
+                </button>
+              )}
             </div>
           </div>
         </Dialog>

@@ -756,7 +756,9 @@ def list_student_inquiries(student: str, limit: int = 20) -> Dict[str, Any]:
         c["sources_consulted"] = json.loads(c.pop("sources_consulted_json", "[]") or "[]")
         c["confirmed_info"] = json.loads(c.pop("confirmed_info_json", "[]") or "[]")
         c["unresolved_questions"] = json.loads(c.pop("unresolved_questions_json", "[]") or "[]")
-    return {"student": student, "email_drafts": drafts, "escalation_cases": cases}
+    import salesforce_client
+    leads = salesforce_client.list_student_leads(student, limit=limit)
+    return {"student": student, "email_drafts": drafts, "escalation_cases": cases, "salesforce_leads": leads}
 
 
 def create_escalation_case(

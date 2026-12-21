@@ -8,7 +8,7 @@
 ## Pre-Demo Checklist (30 Seconds)
 1. Confirm the server is running (`http://127.0.0.1:8765`).
 2. Check the bottom status indicator in the Assistant chat bar: **`gemini-helium connected (local standby)`** and top badge **`test mode`** (or optional Safe Live Gmail Demo Mode with `DEMO_SAFE_RECIPIENT_EMAIL` set in `.env` — see [GOOGLE_OAUTH_SETUP.md](GOOGLE_OAUTH_SETUP.md)).
-3. Click **`+ New conversation`** before starting each beat so each demo profile has a clean thread.
+3. Use **Settings** to switch cleanly among the **10 synthetic demo profiles** (`Chandu`, `Maya`, `Alex`, `Priya`, `Jordan`, `Luis`, `Sam`, `Noor`, `Emma`, `Kai`) and click **`+ New conversation`** before starting each beat so each profile has a clean thread.
 
 ---
 
@@ -51,8 +51,11 @@ Continuing in the same thread:
 **Switch profile to `Maya`** → New conversation.
 1. Ask: `draft an email pls to ask about MS Data Science scholarships for international students. don't send it.`
    - **Expected:** Opens the polished **AI Email Concierge** composer addressed to verified SEIS inbox **`gradsoftware@stthomas.edu`** (NOT generic Graduate Admissions), with stacked full-width bordered fields (`Department`, `To`, `Subject`, `Message`), AI rewrite toolbar, and status **`ready for review`** (nothing sent).
-2. Close or keep composer open and type in chat: `make it shorter`
+2. **Close or keep composer open and type in chat:** `make it shorter`
    - **Expected:** Calls `revise_email_draft_in_place` (**zero RAG/MCP calls**), updates the exact same SQLite `draft_id` in place with a fresh SHA-256 hash, and displays **`Draft updated in place from chat — review before sending.`**
+3. **Consent-Gated Salesforce Admissions Lead (`Maya`):**
+   - Click **`Connect with counselor`** on the assistant card → review the **Responsible & Ethical AI Consent Notice** and editable fields (note health turns are excluded) → check **`I consent to share these details with UST Admissions for follow-up`** → click **`Confirm & Create Lead`**.
+   - **Expected:** Creates `SF-LEAD-...` in Salesforce Sandbox Mode (bound to a SHA-256 consent hash), logs the consent in **Activity & Audit**, and appears in **Conversations** and **AI Governance**.
 
 ---
 
@@ -72,5 +75,5 @@ Continuing in the same thread:
 ## Beat 6 — Honest Abstention + Evaluation & Governance Tabs (~1.5 min)
 1. Ask: `what are the library hours?`
    - **Expected:** Dynamically fetches `library.stthomas.edu/locations-hours/`, honestly discloses when today's JS-rendered widget hours aren't in static HTML (`partially supported` / `insufficient evidence`) instead of hallucinating closing times, and links the official page.
-2. Open **`Evaluation Lab`** and **`Activity & Audit`** in the left sidebar:
-   - Highlight **63 / 63 `pytest`**, **30 / 30 end-to-end multi-turn QA audit**, **104-scenario retrieval benchmark (`86.2%` Recall@5)**, and the real SQLite audit log recording every guardrail decision.
+2. Open **`Evaluation Lab`**, **`AI Governance`**, and **`Activity & Audit`** in the left sidebar:
+   - Highlight **64 / 64 `pytest`**, **30 / 30 end-to-end multi-turn QA audit**, **104-scenario retrieval benchmark (`86.2%` Recall@5)**, the symmetrical 3×2 **Defense-in-Depth Guardrail Grid**, and the real SQLite audit log recording every guardrail & consent decision.
