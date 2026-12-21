@@ -16,7 +16,13 @@ import tools
 
 
 @pytest.fixture()
-def client(tmp_path: Path):
+def client(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(config, "TEST_MODE", True)
+    monkeypatch.setattr(
+        config,
+        "ALLOWLIST_EMAILS",
+        {"chandu.demo@example.com", "maya.demo@example.com", "alex.demo@example.com"},
+    )
     orig_db = missdesk_app.DB
     missdesk_app.DB = tmp_path / "test_missdesk.sqlite"
     db.set_db_path(missdesk_app.DB)
