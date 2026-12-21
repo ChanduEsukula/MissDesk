@@ -1,14 +1,8 @@
-@font-face {
-  font-family: Geist;
-  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
 :root {
   --bg: #f6faf8;
   --paper: #fff;
-  --ink: #0b251e;
-  --sub: #50655f;
+  --ink: #0f172a;
+  --sub: #64748b;
   --green: #006b54;
   --mint: #dff5ed;
   --line: #d6e4df;
@@ -18,10 +12,8 @@
   --ease: cubic-bezier(0.21, 0.75, 0.28, 1);
   --fast: 165ms var(--ease);
   --medium: 350ms var(--ease);
-  font:
-    15px Geist,
-    Arial,
-    sans-serif;
+  font: 15px/1.65 Inter, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
   background: var(--bg);
   scroll-behavior: smooth;
@@ -58,6 +50,7 @@ select,
 textarea,
 .btn {
   font: inherit;
+  font-variant-numeric: inherit;
   color: inherit;
   max-width: 100%;
   min-width: 0;
@@ -200,7 +193,9 @@ small {
 }
 label,
 .caption {
-  font: 600 12px/1.55 Geist;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.55;
   letter-spacing: 0.105em;
   text-transform: uppercase;
   color: var(--green);
@@ -579,7 +574,6 @@ aside {
   overflow-wrap: anywhere;
 }
 .view.chat {
-  width: min(94%, 800px);
   padding: 18px 0;
   min-height: 100%;
   display: flex;
@@ -633,8 +627,6 @@ aside {
   margin: 18px 0;
 }
 .compose {
-  width: min(95%, 810px);
-  margin: 0 auto;
   padding: 0 0 env(safe-area-inset-bottom);
 }
 .compose form {
@@ -713,31 +705,6 @@ mark {
   background: color-mix(in srgb, var(--warn) 8%, var(--paper));
   padding: 8px;
   border-radius: 10px;
-}
-.cite {
-  position: relative;
-  margin: 4px;
-  font-size: 13px;
-  color: var(--green);
-}
-.cite .cite-tip {
-  display: none;
-  position: absolute;
-  width: min(300px, 74vw);
-  background: var(--paper);
-  border-radius: 16px;
-  bottom: 100%;
-  left: 0;
-  padding: 14px;
-  box-shadow: var(--shadow);
-  text-align: left;
-  z-index: 5;
-  color: var(--ink);
-  font-weight: 400;
-}
-.cite:is(:hover, :focus-visible) .cite-tip {
-  display: block;
-  animation: appear var(--medium);
 }
 .line,
 summary {
@@ -1109,9 +1076,6 @@ dialog header {
     width: 100%;
     max-width: 100%;
   }
-  .cite:is(:hover, :focus-visible) span {
-    display: none;
-  }
   .line,
   summary {
     font-size: 14px;
@@ -1271,6 +1235,7 @@ dialog header {
   --line: #cff5e431;
 }
 body {
+  font-size: 15px;
   background: var(--haze);
 }
 .landing,
@@ -1554,10 +1519,6 @@ button:active:not(:disabled),
   .view.sheet {
     margin-top: 44px;
   }
-  .view.chat,
-  .compose {
-    width: min(96%, 980px);
-  }
   .links {
     font-size: 16px;
   }
@@ -1731,9 +1692,12 @@ button:active:not(:disabled),
 
 
 /* Safe Markdown rendering in assistant chat bubbles */
+.rich-msg {
+  margin-top: 10px;
+}
 .rich-msg p {
   margin: 0 0 0.65rem 0;
-  line-height: 1.6;
+  line-height: 1.65;
 }
 .rich-msg p:last-child,
 .rich-msg ul:last-child {
@@ -1746,7 +1710,7 @@ button:active:not(:disabled),
 }
 .rich-msg li {
   margin: 0.25rem 0;
-  line-height: 1.55;
+  line-height: 1.65;
 }
 .rich-msg a {
   color: var(--accent, #0f766e);
@@ -1853,29 +1817,18 @@ button:active:not(:disabled),
 
 /* Collapsible Inspect Agent Reasoning drawer */
 .reasoning-wrap {
-  margin: 0.45rem 0 0.55rem 0;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 240ms var(--ease), opacity 180ms ease;
 }
-.reasoning-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.25rem 0.6rem;
-  border: 1px solid var(--rim);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 3%, var(--paper));
-  color: var(--ink);
-  font-size: 0.76rem;
-  font-weight: 500;
-  cursor: pointer;
-  opacity: 0.85;
-}
-.reasoning-toggle:hover {
+.reasoning-wrap[aria-hidden="false"] {
+  grid-template-rows: 1fr;
   opacity: 1;
-  border-color: var(--accent, #0f766e);
 }
-.reasoning-toggle svg {
-  width: 13px;
-  height: 13px;
+.reasoning-wrap > div {
+  overflow: hidden;
+  min-height: 0;
 }
 .reasoning-card {
   margin-top: 0.45rem;
@@ -1923,31 +1876,35 @@ button:active:not(:disabled),
 .content::-webkit-scrollbar {
   display: none;
 }
+.desk {
+  container: desk / inline-size;
+}
+.telemetry-bar,
+.view.chat,
+.transcript,
+.answer,
+.compose,
+.compose form,
+.thinking {
+  width: min(820px, 100%);
+  margin-inline: auto;
+}
 .view.chat {
-  max-width: 820px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 0 1rem;
-  box-sizing: border-box;
+  margin-block: 0;
+  padding: 0;
 }
-.compose {
-  max-width: 820px;
-  width: 100%;
-  margin: 0 auto;
-  box-sizing: border-box;
+.view.chat > * {
+  flex-shrink: 0;
 }
-
-/* Compact Live Telemetry & Governance Bar pinned at top of Assistant view */
 .telemetry-bar {
-  max-width: 820px;
-  width: calc(100% - 2rem);
-  margin: 0.45rem auto 0.5rem auto;
+  margin-block: 0.45rem 0.5rem;
   flex-shrink: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.48rem 0.7rem;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  font-variant-numeric: tabular-nums;
   border: 1px solid var(--rim);
   border-radius: 16px;
   background: color-mix(in srgb, var(--paper) 92%, transparent);
@@ -1966,10 +1923,29 @@ button:active:not(:disabled),
   font-size: 0.77rem;
   color: var(--ink);
   white-space: nowrap;
+  min-height: 32px;
+  font-weight: 550;
 }
-.tel-pill small {
-  opacity: 0.72;
-  font-size: 0.72rem;
+.tel-pill strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tel-pill:first-child {
+  min-width: 0;
+}
+@container desk (max-width: 560px) {
+  .compose textarea:placeholder-shown {
+    min-height: 64px;
+  }
+  .telemetry-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px;
+  }
+  .tel-pill {
+    padding-inline: 7px;
+  }
 }
 .tel-dot {
   width: 7px;
@@ -1979,7 +1955,6 @@ button:active:not(:disabled),
   box-shadow: 0 0 0 3px color-mix(in srgb, #10b981 24%, transparent);
 }
 .tel-gov {
-  margin-left: auto;
   cursor: pointer;
   border-color: color-mix(in srgb, #0f766e 35%, transparent);
   background: color-mix(in srgb, #0f766e 10%, var(--paper));
@@ -1999,7 +1974,7 @@ button:active:not(:disabled),
 .micro-tel {
   margin-left: auto;
   font-size: 0.73rem;
-  opacity: 0.72;
+  color: var(--sub);
   padding: 0.16rem 0.5rem;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
@@ -2008,7 +1983,8 @@ button:active:not(:disabled),
 
 /* Refined chat typography & softer amber/slate callout */
 .answer {
-  font-size: 14.75px;
+  container: answer / inline-size;
+  font-size: 15px;
   line-height: 1.65;
 }
 .rich-msg li::marker {
@@ -2028,25 +2004,36 @@ button:active:not(:disabled),
 /* Tidy wrapping citation grid */
 .cite-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 0.5rem;
-  margin: 0.7rem 0 0.5rem 0;
-}
-.cite-grid .cite {
-  margin: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   width: 100%;
-  text-align: left;
+  overflow: hidden;
+  padding-block: 2px;
+  margin: 0.7rem 0 0.5rem;
+}
+@container answer (max-width: 520px) {
+  .cite-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.cite {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.55rem 0.7rem;
-  border-radius: 12px;
+  align-items: center;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 10px;
+  outline-offset: -3px;
 }
 .cite-head {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 6px;
   min-width: 0;
+  width: 100%;
+  overflow: hidden;
 }
 .cite-badge {
   flex: none;
@@ -2059,6 +2046,8 @@ button:active:not(:disabled),
   color: var(--ink);
 }
 .cite-title {
+  min-width: 0;
+  flex: 1;
   font-style: normal;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2106,22 +2095,71 @@ button:active:not(:disabled),
 }
 .card-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  justify-content: space-between;
+  gap: 6px;
   margin-top: 0.65rem;
   padding-top: 0.55rem;
-  border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  border-top: 1px solid var(--line);
 }
 .card-actions .plain {
-  padding: 0.3rem 0.65rem;
+  padding: 0 10px;
+  min-height: 36px;
+  gap: 5px;
+  white-space: nowrap;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
-  font-size: 0.79rem;
+  border: 1px solid var(--line);
+  font-size: 12px;
 }
-.card-actions .plain:hover {
-  border-color: #0f766e;
-  background: color-mix(in srgb, #0f766e 8%, transparent);
+.card-actions svg {
+  width: 14px;
+  height: 14px;
+}
+@container answer (max-width: 730px) {
+  .card-actions .plain {
+    padding-inline: 6px;
+  }
+  .card-actions svg {
+    display: none;
+  }
+}
+@container answer (max-width: 620px) {
+  .card-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .card-actions .plain {
+    padding-inline: 10px;
+  }
+}
+@keyframes msgIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.answer, .bubble {
+  animation: msgIn 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.cite, .followup-chip, .card-actions .plain, .transcript > * {
+  transition: all 160ms ease;
+}
+:is(.cite, .followup-chip, .card-actions .plain, .transcript > *):hover:not(:disabled) {
+  border-color: #059669;
+  transform: translateY(-1px);
+  box-shadow: none;
+}
+.thinking {
+  background: linear-gradient(105deg, var(--mint) 40%, var(--paper), var(--mint) 60%);
+  background-size: 250% 100%;
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.cite, .followup-chip, .card-actions .plain, .transcript > *):hover:not(:disabled) {
+    transform: none;
+  }
 }
 
 /* Pure-SVG Dashboard Cards (Agent Intelligence, Knowledge Base, Eval Lab, Governance) */

@@ -45,100 +45,117 @@ function renderInlineMarkdown(text: string): ReactNode[] {
   return nodes;
 }
 
-function ReasoningDrawer({ trace }: { trace: Data }) {
+function CardActions({ trace, children }: { trace?: Data; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  if (!trace || !trace.turn_plan) return null;
+  if (!trace?.turn_plan) return <div className="card-actions">{children}</div>;
   const tp = trace.turn_plan || {};
   const tools: string[] = trace.tools_executed || [];
   const corr = trace.corrective_rounds || {};
   const gov = trace.governance || {};
   const comp = trace.compute || {};
   return (
-    <div className="reasoning-wrap">
-      <button
-        type="button"
-        className="reasoning-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <Workflow /> {open ? "Hide reasoning" : "Inspect reasoning"}
-      </button>
-      {open && (
-        <div className="reasoning-card">
-          <div className="reasoning-row">
-            <strong>Planner ({tp.planner_mode || "fallback"})</strong>
-            <span>
-              Intent: <code>{tp.intent}</code> · Continuity:{" "}
-              <code>{tp.topic_continuity}</code>
-              {tp.active_program ? ` · Program: ${tp.active_program}` : ""}
-              {tp.department ? ` · Office: ${tp.department}` : ""}
-            </span>
-          </div>
-          {tp.standalone_query && tp.standalone_query !== tp.raw_query && (
+    <>
+      <div className="card-actions">
+        {children}
+        <button
+          type="button"
+          className="plain"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <Workflow /> {open ? "Hide reasoning" : "Inspect reasoning"}
+        </button>
+      </div>
+      <div className="reasoning-wrap" aria-hidden={!open} inert={!open}>
+        <div>
+          <div className="reasoning-card">
             <div className="reasoning-row">
-              <strong>Resolved query</strong>
-              <span>{tp.standalone_query}</span>
-            </div>
-          )}
-          <div className="reasoning-row">
-            <strong>Tools executed</strong>
-            <span>
-              {tools.length > 0 ? (
-                tools.map((t, i) => (
-                  <code key={i} style={{ marginRight: "0.3rem" }}>
-                    {t}
-                  </code>
-                ))
-              ) : (
-                <em>Direct response (no external tool call)</em>
-              )}
-            </span>
-          </div>
-          {corr.ran && (
-            <div className="reasoning-row">
-              <strong>Corrective Round 2</strong>
+              <strong>Planner ({tp.planner_mode || "fallback"})</strong>
               <span>
-                Actions: {(corr.actions || []).join(", ") || "mcp_fallback"}
-                {corr.queries?.length ? ` · Query: "${corr.queries[0]}"` : ""}
-                {corr.extra_urls?.length ? ` · Extra URLs: ${corr.extra_urls.length}` : ""}
+                Intent: <code>{tp.intent}</code> · Continuity:{" "}
+                <code>{tp.topic_continuity}</code>
+                {tp.active_program ? ` · Program: ${tp.active_program}` : ""}
+                {tp.department ? ` · Office: ${tp.department}` : ""}
               </span>
             </div>
-          )}
-          <div className="reasoning-row">
-            <strong>Compute &amp; Latency</strong>
-            <span className="num">
-              Model: <code>{comp.model_name || "gemini-helium"}</code> · Tokens:{" "}
-              <code>
-                {comp.prompt_tokens || 0} in / {comp.completion_tokens || 0} out ({comp.total_tokens || 0} total)
-              </code>{" "}
-              · Latency: <code>{Math.round(comp.latency_ms || 0)} ms</code> · Est. cost:{" "}
-              <code>${Number(comp.estimated_cost_usd || 0).toFixed(5)}</code>
-            </span>
-          </div>
-          <div className="reasoning-row">
-            <strong>Governance</strong>
-            <span>
-              Evidence: <code>{gov.evidence_status || "direct"}</code> · Guardrails:{" "}
-              {(gov.guardrails_checked || []).map((g: string, i: number) => (
-                <code key={i} style={{ marginRight: "0.3rem" }}>
-                  {g}
-                </code>
-              ))}
-            </span>
+            {tp.standalone_query && tp.standalone_query !== tp.raw_query && (
+              <div className="reasoning-row">
+                <strong>Resolved query</strong>
+                <span>{tp.standalone_query}</span>
+              </div>
+            )}
+            <div className="reasoning-row">
+              <strong>Tools executed</strong>
+              <span>
+                {tools.length > 0 ? (
+                  tools.map((t, i) => (
+                    <code key={i} style={{ marginRight: "0.3rem" }}>
+                      {t}
+                    </code>
+                  ))
+                ) : (
+                  <em>Direct response (no external tool call)</em>
+                )}
+              </span>
+            </div>
+            {corr.ran && (
+              <div className="reasoning-row">
+                <strong>Corrective Round 2</strong>
+                <span>
+                  Actions: {(corr.actions || []).join(", ") || "mcp_fallback"}
+                  {corr.queries?.length ? ` · Query: "${corr.queries[0]}"` : ""}
+                  {corr.extra_urls?.length ? ` · Extra URLs: ${corr.extra_urls.length}` : ""}
+                </span>
+              </div>
+            )}
+            <div className="reasoning-row">
+              <strong>Compute &amp; Latency</strong>
+              <span className="num">
+                Model: <code>{comp.model_name || "gemini-helium"}</code> · Tokens:{" "}
+                <code>
+                  {comp.prompt_tokens || 0} in / {comp.completion_tokens || 0} out ({comp.total_tokens || 0} total)
+                </code>{" "}
+                · Latency: <code>{Math.round(comp.latency_ms || 0)} ms</code> · Est. cost:{" "}
+                <code>${Number(comp.estimated_cost_usd || 0).toFixed(5)}</code>
+              </span>
+            </div>
+            <div className="reasoning-row">
+              <strong>Governance</strong>
+              <span>
+                Evidence: <code>{gov.evidence_status || "direct"}</code> · Guardrails:{" "}
+                {(gov.guardrails_checked || []).map((g: string, i: number) => (
+                  <code key={i} style={{ marginRight: "0.3rem" }}>
+                    {g}
+                  </code>
+                ))}
+              </span>
+            </div>
           </div>
         </div>
-      )}
-    </div>
+      </div>
+    </>
   );
 }
 
 function RichMessage({ text }: { text: string }) {
-  const blocks = (text || "").split(/\n\s*\n/).filter((b) => b.trim().length > 0);
+  // Models sometimes omit blank lines around a list.
+  const blocks: { isList: boolean; lines: string[] }[] = [];
+  let current: (typeof blocks)[number] | undefined;
+  for (const line of (text || "").split("\n").map((l) => l.trim())) {
+    if (!line) {
+      current = undefined;
+      continue;
+    }
+    const isList = /^[-*•]\s+/.test(line);
+    if (current?.isList !== isList) {
+      current = { isList, lines: [] };
+      blocks.push(current);
+    }
+    current.lines.push(line);
+  }
   return (
     <div className="rich-msg">
-      {blocks.map((block, idx) => {
-        const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
-        const isList = lines.length > 0 && lines.every((l) => /^[-*•]\s+/.test(l));
+      {blocks.map(({ lines, isList }, idx) => {
         if (isList) {
           return (
             <ul key={idx}>
@@ -289,6 +306,12 @@ function Session({
     emails = [],
     context,
   } = state;
+  const compute = telemetry.compute_summary || {};
+  const tokens = compute.total_tokens || 0;
+  const latency = telemetry.runs?.[0]?.latency_ms;
+  const model = status.llm_provider === "gemini"
+    ? (status.llm_model || "gemini-helium").replaceAll("-", " ").replace(/\b\w/g, (c: string) => c.toUpperCase())
+    : "Llama 3.2 3B";
   const params = "?student=" + student,
     conv = "/api/conversations/",
     pdf = conv + id + "/pdf" + params;
@@ -706,7 +729,7 @@ function Session({
         </header>
         <div aria-live="polite">
           {(busy || error || notice) && (
-            <div className={"notice " + (error ? "warn" : "")}>
+            <div className={"notice " + (busy ? "thinking" : error ? "warn" : "")}>
               {busy ? (
                 <LoaderCircle className="spin" />
               ) : error ? (
@@ -730,43 +753,18 @@ function Session({
         </div>
         {page === 0 && (
           <div className="telemetry-bar" aria-label="Live compute and governance telemetry">
-            <span className="tel-pill">
+            <span className="tel-pill" title={status.llm_model}>
               <span className="tel-dot" />
-              <strong>
-                {status.llm_provider === "gemini"
-                  ? `${status.llm_model || "gemini-helium"} · Local Fallback Ready`
-                  : "Llama 3.2 3B (Local)"}
-              </strong>
+              <strong>{model}</strong>
             </span>
-            <span className="tel-pill num">
-              Tokens:{" "}
-              <strong>
-                {(telemetry.compute_summary?.total_tokens || 0).toLocaleString()}
-              </strong>
-              <small>
-                ({(telemetry.compute_summary?.total_prompt_tokens || 0).toLocaleString()} in /{" "}
-                {(telemetry.compute_summary?.total_completion_tokens || 0).toLocaleString()} out)
-              </small>
+            <span className="tel-pill" title={`${tokens.toLocaleString()} total tokens`}>
+              {tokens >= 1000 ? (tokens / 1000).toFixed(1) + "k" : tokens} tok
             </span>
-            <span className="tel-pill num">
-              Est. Cost:{" "}
-              <strong>
-                ${Number(telemetry.compute_summary?.estimated_total_cost_usd || 0).toFixed(4)}
-              </strong>
+            <span className="tel-pill" title="Estimated total cost">
+              ${Number(compute.estimated_total_cost_usd || 0).toFixed(3)}
             </span>
-            <span className="tel-pill num">
-              Latency:{" "}
-              <strong>
-                {telemetry.runs?.[0]?.latency_ms
-                  ? `${(telemetry.runs[0].latency_ms / 1000).toFixed(1)}s`
-                  : "—"}
-              </strong>
-              <small>
-                · avg{" "}
-                {telemetry.compute_summary?.avg_latency_ms
-                  ? `${(telemetry.compute_summary.avg_latency_ms / 1000).toFixed(1)}s`
-                  : "—"}
-              </small>
+            <span className="tel-pill" title="Latest response time">
+              {latency == null ? "—" : (latency / 1000).toFixed(1) + "s"}
             </span>
             <button
               type="button"
@@ -775,14 +773,7 @@ function Session({
               title="Open AI Governance dashboard"
             >
               <ShieldCheck />
-              <span>
-                Guardrails Active ·{" "}
-                {telemetry.governance_summary?.test_mode !== false
-                  ? "Test Mode"
-                  : telemetry.governance_summary?.demo_safe_recipient_configured
-                    ? "Safe Live Gmail"
-                    : "Live Mode"}
-              </span>
+              <span>Guardrails Active</span>
             </button>
           </div>
         )}
@@ -834,7 +825,7 @@ function Session({
                 </div>
               ) : (
                 <>
-                  <div className="row">
+                  <div className="row transcript">
                     <a className="btn" href={pdf}>
                       <Download /> Download PDF
                     </a>
@@ -915,7 +906,7 @@ function Session({
                                   type="button"
                                   className="cite"
                                   key={j}
-                                  title={c.excerpt || c.title}
+                                  title={[c.human_label || c.title, c.excerpt].filter(Boolean).join("\n")}
                                   onClick={() =>
                                     show({
                                       sources: meta.citations,
@@ -932,7 +923,6 @@ function Session({
                                         `${c.title} · Page ${c.page_start}`).replace(/\s+/g, " ").trim()}
                                     </em>
                                   </div>
-                                  <span className="cite-tip">{c.excerpt}</span>
                                 </button>
                               );
                             })}
@@ -977,7 +967,7 @@ function Session({
                             </p>
                           </details>
                         )}
-                        <div className="card-actions">
+                        <CardActions trace={meta.reasoning_trace}>
                           <button
                             className="plain"
                             onClick={() =>
@@ -1024,10 +1014,7 @@ function Session({
                           >
                             <Copy /> Copy
                           </button>
-                        </div>
-                        {meta.reasoning_trace && (
-                          <ReasoningDrawer trace={meta.reasoning_trace} />
-                        )}
+                        </CardActions>
                       </article>
                     );
                   })}
