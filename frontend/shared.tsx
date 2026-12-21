@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { X, Sun, Moon, ArrowUpRight } from "lucide-react";
 export type Data = Record<string, any>;
 export const repo = "https://github.com/ChanduEsukula/MissDesk",
-  docs = repo + "/blob/feat/missdesk-premium-experience/";
+  docs = repo + "/blob/feat/gemini-agentic-corrective-rag/";
 export const date = (n: number) => new Date(n * 1000).toLocaleString();
 export async function api(path: string, body?: Data, key?: string) {
   const r = await fetch(

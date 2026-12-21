@@ -495,8 +495,26 @@ def record_agent_run(
     trace: List[Dict[str, Any]],
     memory_used: Dict[str, Any],
     auth_decisions: List[Dict[str, Any]],
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    provider: str = "",
+    model_name: str = "",
+    estimated_cost_usd: Optional[float] = None,
 ) -> int:
-    cost = round((total_tokens / 1000.0) * config.ESTIMATED_COST_PER_1K_TOKENS_USD, 6)
+    cost = (
+        round(float(estimated_cost_usd), 6)
+        if estimated_cost_usd is not None
+        else round((total_tokens / 1000.0) * config.ESTIMATED_COST_PER_1K_TOKENS_USD, 6)
+    )
+    mem_copy = dict(memory_used or {})
+    mem_copy["compute"] = {
+        "prompt_tokens": int(prompt_tokens or 0),
+        "completion_tokens": int(completion_tokens or 0),
+        "total_tokens": int(total_tokens or (prompt_tokens + completion_tokens)),
+        "provider": provider or "local_llama",
+        "model_name": model_name or config.LLM_MODEL,
+        "estimated_cost_usd": cost,
+    }
     cur = conn.execute(
         """
         INSERT INTO agent_runs (
@@ -512,11 +530,11 @@ def record_agent_run(
             reply,
             termination_reason,
             iterations,
-            total_tokens,
+            int(total_tokens or (prompt_tokens + completion_tokens)),
             round(latency_ms, 2),
             cost,
             json.dumps(trace),
-            json.dumps(memory_used),
+            json.dumps(mem_copy),
             json.dumps(auth_decisions),
         ),
     )

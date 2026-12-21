@@ -445,7 +445,7 @@ def plan_turn_with_llm(
         "Return ONLY valid JSON."
     )
     try:
-        raw, _, _ = llm_provider.generate_text(system_prompt=sys_prompt, user_prompt=user_prompt, max_tokens=260)
+        raw, p_toks, p_meta = llm_provider.generate_text(system_prompt=sys_prompt, user_prompt=user_prompt, max_tokens=260)
         m = re.search(r"\{.*\}", raw, re.S)
         if not m:
             return None
@@ -460,7 +460,9 @@ def plan_turn_with_llm(
             if cm:
                 norm_codes.append(f"{cm.group(1).upper()} {cm.group(2).upper()}")
         parsed["course_codes"] = list(dict.fromkeys(norm_codes))
-        return LLMTurnPlan.model_validate(parsed)
+        plan_obj = LLMTurnPlan.model_validate(parsed)
+        plan_obj.__dict__["_planner_meta"] = p_meta or {"total_tokens": p_toks}
+        return plan_obj
     except Exception:
         return None
 
@@ -1608,6 +1610,28 @@ def run_agentic_rag_turn(
     with db.connect() as conn:
         save_memory(conn, student, conversation_id, mem)
 
+    # Aggregate real prompt/completion tokens & cost across BOTH planner and synthesis calls
+    p_meta = getattr(llm_plan, "__dict__", {}).get("_planner_meta") or {} if llm_plan is not None else {}
+    in_toks = int(p_meta.get("input_tokens") or 0) + int(llm_meta.get("input_tokens") or 0)
+    out_toks = int(p_meta.get("output_tokens") or 0) + int(llm_meta.get("output_tokens") or 0)
+    tot_toks = int(p_meta.get("total_tokens") or 0) + int(llm_meta.get("total_tokens") or tokens or 0)
+    if tot_toks == 0 and (in_toks or out_toks):
+        tot_toks = in_toks + out_toks
+    est_cost = round(
+        float(p_meta.get("estimated_cost_usd") or 0.0) + float(llm_meta.get("estimated_cost_usd") or 0.0),
+        6,
+    )
+    combined_llm_meta = {
+        "provider": llm_meta.get("provider") or p_meta.get("provider") or ("gemini" if llm_provider.is_gemini_configured() else "local_llama"),
+        "model": llm_meta.get("model") or p_meta.get("model") or llm_provider.GEMINI_PRIMARY_MODEL,
+        "input_tokens": in_toks,
+        "output_tokens": out_toks,
+        "total_tokens": tot_toks,
+        "estimated_cost_usd": est_cost,
+        "planner_tokens": int(p_meta.get("total_tokens") or 0),
+        "synthesis_tokens": int(llm_meta.get("total_tokens") or tokens or 0),
+    }
+
     return {
         "reply": reply,
         "citations": citations[:4],
@@ -1631,8 +1655,8 @@ def run_agentic_rag_turn(
         ],
         "retrieval_rounds": retrieval_rounds,
         "corrective_actions": corrective_actions,
-        "llm_telemetry": llm_meta,
-        "tokens": tokens,
+        "llm_telemetry": combined_llm_meta,
+        "tokens": tot_toks,
         "trace": trace,
         "latency_ms": round((time.monotonic() - t0) * 1000.0, 1),
     }

@@ -1228,6 +1228,11 @@ def _build_reasoning_trace(state: AgentState) -> Dict[str, Any]:
         guardrails_checked.append("safety_policy_block")
 
     corr_actions = ag_tel.get("corrective_actions") or []
+    llm_tel = ag_tel.get("llm_telemetry") or {}
+    latency_ms = round((time.monotonic() - state["started_at"]) * 1000.0, 1) if state.get("started_at") else 0.0
+    in_tok = int(llm_tel.get("input_tokens") or 0)
+    out_tok = int(llm_tel.get("output_tokens") or 0)
+    tot_tok = int(llm_tel.get("total_tokens") or state.get("total_tokens") or (in_tok + out_tok))
     return {
         "turn_plan": {
             "raw_query": state.get("message", ""),
@@ -1245,6 +1250,15 @@ def _build_reasoning_trace(state: AgentState) -> Dict[str, Any]:
             "actions": corr_actions,
             "queries": corrective_queries,
             "extra_urls": corrective_extra_urls,
+        },
+        "compute": {
+            "provider": llm_tel.get("provider") or ("gemini" if llm_provider.is_gemini_configured() else "local_llama"),
+            "model_name": llm_tel.get("model") or (llm_provider.GEMINI_PRIMARY_MODEL if llm_provider.is_gemini_configured() else config.LLM_MODEL),
+            "prompt_tokens": in_tok,
+            "completion_tokens": out_tok,
+            "total_tokens": tot_tok,
+            "latency_ms": latency_ms,
+            "estimated_cost_usd": float(llm_tel.get("estimated_cost_usd") or 0.0),
         },
         "governance": {
             "evidence_status": state.get("evidence_status"),
@@ -1304,6 +1318,7 @@ def finalize(state: AgentState) -> Dict[str, Any]:
             mem_payload["retrieval_telemetry"] = state["retrieval_telemetry"]
         if state.get("agentic_telemetry"):
             mem_payload["agentic_telemetry"] = state["agentic_telemetry"]
+        rt_comp = reasoning_trace.get("compute") or {}
         db.record_agent_run(
             conn=conn,
             student=student,
@@ -1311,11 +1326,16 @@ def finalize(state: AgentState) -> Dict[str, Any]:
             reply=state["final_reply"],
             termination_reason=state["termination_reason"],
             iterations=state["iteration"],
-            total_tokens=state["total_tokens"],
+            total_tokens=int(rt_comp.get("total_tokens") or state["total_tokens"] or 0),
             latency_ms=latency_ms,
             trace=state["trace"],
             memory_used=mem_payload,
             auth_decisions=state["auth_decisions"],
+            prompt_tokens=int(rt_comp.get("prompt_tokens") or 0),
+            completion_tokens=int(rt_comp.get("completion_tokens") or 0),
+            provider=str(rt_comp.get("provider") or ""),
+            model_name=str(rt_comp.get("model_name") or ""),
+            estimated_cost_usd=float(rt_comp.get("estimated_cost_usd") or 0.0),
         )
 
     return {"conversation_id": conv_id}

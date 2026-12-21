@@ -52,6 +52,7 @@ function ReasoningDrawer({ trace }: { trace: Data }) {
   const tools: string[] = trace.tools_executed || [];
   const corr = trace.corrective_rounds || {};
   const gov = trace.governance || {};
+  const comp = trace.compute || {};
   return (
     <div className="reasoning-wrap">
       <button
@@ -103,6 +104,17 @@ function ReasoningDrawer({ trace }: { trace: Data }) {
               </span>
             </div>
           )}
+          <div className="reasoning-row">
+            <strong>Compute &amp; Latency</strong>
+            <span className="num">
+              Model: <code>{comp.model_name || "gemini-helium"}</code> · Tokens:{" "}
+              <code>
+                {comp.prompt_tokens || 0} in / {comp.completion_tokens || 0} out ({comp.total_tokens || 0} total)
+              </code>{" "}
+              · Latency: <code>{Math.round(comp.latency_ms || 0)} ms</code> · Est. cost:{" "}
+              <code>${Number(comp.estimated_cost_usd || 0).toFixed(5)}</code>
+            </span>
+          </div>
           <div className="reasoning-row">
             <strong>Governance</strong>
             <span>
@@ -723,6 +735,64 @@ function Session({
                 <h1>{pages[page]}</h1>
               </>
             )}
+            {page === 0 && (
+              <div className="telemetry-bar" aria-label="Live compute and governance telemetry">
+                <span className="tel-pill">
+                  <span className="tel-dot" />
+                  <strong>
+                    {status.llm_provider === "gemini"
+                      ? `${status.llm_model || "gemini-helium"} · Local Fallback Ready`
+                      : "Llama 3.2 3B (Local)"}
+                  </strong>
+                </span>
+                <span className="tel-pill num">
+                  Tokens:{" "}
+                  <strong>
+                    {(telemetry.compute_summary?.total_tokens || 0).toLocaleString()}
+                  </strong>
+                  <small>
+                    ({(telemetry.compute_summary?.total_prompt_tokens || 0).toLocaleString()} in /{" "}
+                    {(telemetry.compute_summary?.total_completion_tokens || 0).toLocaleString()} out)
+                  </small>
+                </span>
+                <span className="tel-pill num">
+                  Est. Cost:{" "}
+                  <strong>
+                    ${Number(telemetry.compute_summary?.estimated_total_cost_usd || 0).toFixed(4)}
+                  </strong>
+                </span>
+                <span className="tel-pill num">
+                  Latency:{" "}
+                  <strong>
+                    {telemetry.runs?.[0]?.latency_ms
+                      ? `${(telemetry.runs[0].latency_ms / 1000).toFixed(1)}s`
+                      : "—"}
+                  </strong>
+                  <small>
+                    · avg{" "}
+                    {telemetry.compute_summary?.avg_latency_ms
+                      ? `${(telemetry.compute_summary.avg_latency_ms / 1000).toFixed(1)}s`
+                      : "—"}
+                  </small>
+                </span>
+                <button
+                  type="button"
+                  className="tel-pill tel-gov"
+                  onClick={() => go(6)}
+                  title="Open AI Governance dashboard"
+                >
+                  <ShieldCheck />
+                  <span>
+                    Guardrails Active ·{" "}
+                    {telemetry.governance_summary?.test_mode !== false
+                      ? "Test Mode"
+                      : telemetry.governance_summary?.demo_safe_recipient_configured
+                        ? "Safe Live Gmail"
+                        : "Live Mode"}
+                  </span>
+                </button>
+              </div>
+            )}
             {page === 0 &&
               (!messages.length ? (
                 <div className="empty">
@@ -812,40 +882,62 @@ function Session({
                             meta.mcp_verified_urls?.length > 0) && (
                             <small className="tag">Live website MCP</small>
                           )}
+                          {meta.reasoning_trace?.compute && (
+                            <small className="micro-tel num">
+                              {meta.reasoning_trace.compute.total_tokens || 0} tok ·{" "}
+                              {((meta.reasoning_trace.compute.latency_ms || 0) / 1000).toFixed(1)}s · $
+                              {Number(meta.reasoning_trace.compute.estimated_cost_usd || 0).toFixed(4)} ·{" "}
+                              {meta.reasoning_trace.compute.provider === "gemini" ? "Gemini" : "Local"}
+                            </small>
+                          )}
                         </div>
                         {(meta.requires_human_review ||
                           (meta.evidence_status &&
                             meta.evidence_status !== "source_backed")) && (
-                          <p className="warn">
+                          <p className="soft-warn">
                             {meta.evidence_status === "human_review_required"
                               ? "Individual review recommended with the appropriate University of St. Thomas office."
                               : "Some details may require confirmation with the official department."}
                           </p>
                         )}
                         <RichMessage text={m.content} />
-                        {meta.reasoning_trace && (
-                          <ReasoningDrawer trace={meta.reasoning_trace} />
+                        {meta.citations?.length > 0 && (
+                          <div className="cite-grid">
+                            {meta.citations.map((c: Data, j: number) => {
+                              const badge =
+                                c.document_id === "bls-ooh-live"
+                                  ? "BLS"
+                                  : c.document_id === "ust-live-web-mcp"
+                                    ? "Live"
+                                    : "PDF";
+                              return (
+                                <button
+                                  className="cite"
+                                  key={j}
+                                  onClick={() =>
+                                    show({
+                                      sources: meta.citations,
+                                      index: j,
+                                      retrieval: meta.retrieval_mode,
+                                    })
+                                  }
+                                >
+                                  <span className="cite-head">
+                                    <span className="cite-badge">{badge}</span>
+                                    <span className="cite-title">
+                                      [{j + 1}]{" "}
+                                      {c.human_label ||
+                                        `${c.title} · Page ${c.page_start}`}
+                                    </span>
+                                  </span>
+                                  <span>{c.excerpt}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         )}
-                        {meta.citations?.map((c: Data, j: number) => (
-                          <button
-                            className="cite"
-                            key={j}
-                            onClick={() =>
-                              show({
-                                sources: meta.citations,
-                                index: j,
-                                retrieval: meta.retrieval_mode,
-                              })
-                            }
-                          >
-                            [{j + 1}]{" "}
-                            {c.human_label ||
-                              `${c.title} · Page ${c.page_start}`}
-                            <span>{c.excerpt}</span>
-                          </button>
-                        ))}
                         {meta.recommended_department && (
-                          <div className="note">
+                          <div className="note dept-bar">
                             <GraduationCap />
                             <span>
                               <strong>
@@ -863,12 +955,12 @@ function Session({
                         {meta.limitations?.length > 0 && (
                           <details>
                             <summary>Evidence notes</summary>
-                            <p className="note warn">
+                            <p className="note soft-warn">
                               {meta.limitations.join(" ")}
                             </p>
                           </details>
                         )}
-                        <div className="row">
+                        <div className="card-actions">
                           <button
                             className="plain"
                             onClick={() =>
@@ -916,6 +1008,9 @@ function Session({
                             <Copy /> Copy
                           </button>
                         </div>
+                        {meta.reasoning_trace && (
+                          <ReasoningDrawer trace={meta.reasoning_trace} />
+                        )}
                       </article>
                     );
                   })}
@@ -1112,7 +1207,13 @@ function Session({
                 ))}
               </>
             )}
-            {page === 3 && <Trace runs={telemetry.runs || []} />}
+            {page === 3 && (
+              <Trace
+                runs={telemetry.runs || []}
+                compute={telemetry.compute_summary}
+                status={status}
+              />
+            )}
             {page === 4 && (
               <Knowledge kb={kb} assist={() => ask(questions[3])} />
             )}

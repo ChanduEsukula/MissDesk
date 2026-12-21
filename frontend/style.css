@@ -1905,3 +1905,365 @@ button:active:not(:disabled),
   border-radius: 5px;
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
+
+
+/* ============================================================================
+   Part 2 & 3: Symmetrical Chat Column, Live Telemetry Bar, & SVG Dashboard UI
+   ============================================================================ */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Unified symmetrical chat column (800px centered) + hide floating scrollbar artifact */
+.content {
+  scrollbar-width: thin;
+}
+.view.chat {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 1rem;
+  box-sizing: border-box;
+}
+.compose {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+/* Compact Live Telemetry & Governance Bar at top of Assistant view */
+.telemetry-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.7rem;
+  margin-bottom: 0.9rem;
+  border: 1px solid var(--rim);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow);
+}
+.tel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  background: color-mix(in srgb, var(--ink) 3%, var(--paper));
+  font-size: 0.77rem;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.tel-pill small {
+  opacity: 0.72;
+  font-size: 0.72rem;
+}
+.tel-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #10b981 24%, transparent);
+}
+.tel-gov {
+  margin-left: auto;
+  cursor: pointer;
+  border-color: color-mix(in srgb, #0f766e 35%, transparent);
+  background: color-mix(in srgb, #0f766e 10%, var(--paper));
+  color: var(--ink);
+  font-weight: 500;
+}
+.tel-gov:hover {
+  border-color: #0f766e;
+}
+.tel-gov svg {
+  width: 13px;
+  height: 13px;
+  color: #0f766e;
+}
+
+/* Per-turn micro-telemetry pill on every assistant card */
+.micro-tel {
+  margin-left: auto;
+  font-size: 0.73rem;
+  opacity: 0.72;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+}
+
+/* Refined chat typography & softer amber/slate callout */
+.answer {
+  font-size: 14.75px;
+  line-height: 1.65;
+}
+.rich-msg li::marker {
+  color: #0f766e;
+}
+.soft-warn {
+  margin: 0.55rem 0 0.7rem 0;
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #d97706 28%, var(--rim));
+  background: color-mix(in srgb, #f59e0b 9%, var(--paper));
+  color: var(--ink);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+/* Tidy wrapping citation grid */
+.cite-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 0.5rem;
+  margin: 0.7rem 0 0.5rem 0;
+}
+.cite-grid .cite {
+  margin: 0;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 12px;
+}
+.cite-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.cite-badge {
+  flex: none;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 0.1rem 0.38rem;
+  border-radius: 5px;
+  background: color-mix(in srgb, #0f766e 16%, transparent);
+  color: var(--ink);
+}
+.cite-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+/* Sleek department bar & balanced card footer actions */
+.dept-bar {
+  margin: 0.45rem 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  font-size: 0.85rem;
+}
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.65rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.card-actions .plain {
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  font-size: 0.79rem;
+}
+.card-actions .plain:hover {
+  border-color: #0f766e;
+  background: color-mix(in srgb, #0f766e 8%, transparent);
+}
+
+/* Pure-SVG Dashboard Cards (Agent Intelligence, Knowledge Base, Eval Lab, Governance) */
+.svg-card {
+  padding: 1rem 1.15rem;
+  margin-bottom: 1rem;
+  border-radius: 18px;
+}
+.svg-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.7rem;
+}
+.svg-card-head h3 {
+  margin: 0;
+  font-size: 0.98rem;
+}
+
+.compute-visuals {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 1rem;
+  margin-top: 0.75rem;
+  align-items: center;
+}
+.stacked-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.stacked-in {
+  background: #0f766e;
+}
+.stacked-out {
+  background: #34d399;
+}
+.spark-svg {
+  width: 100%;
+  height: 52px;
+  color: #0f766e;
+  display: block;
+}
+
+.arch-svg {
+  width: 100%;
+  height: auto;
+  color: var(--ink);
+}
+.arch-node {
+  fill: color-mix(in srgb, #0f766e 9%, var(--paper));
+  stroke: color-mix(in srgb, #0f766e 40%, var(--rim));
+  stroke-width: 1.4;
+}
+.arch-title {
+  fill: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.arch-sub {
+  fill: var(--ink);
+  opacity: 0.7;
+  font-size: 9px;
+}
+
+.hbar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.hbar-row {
+  display: grid;
+  grid-template-columns: 120px 1fr 125px;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.82rem;
+}
+.hbar-label {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hbar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  overflow: hidden;
+}
+.hbar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0f766e, #10b981);
+}
+.hbar-val {
+  text-align: right;
+  font-size: 0.78rem;
+  opacity: 0.85;
+}
+
+.ring-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0.85rem;
+  text-align: center;
+}
+.ring-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+.ring-svg {
+  width: 82px;
+  height: 82px;
+}
+.ring-bg {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ink) 10%, transparent);
+  stroke-width: 7;
+}
+.ring-fg {
+  fill: none;
+  stroke: #0f766e;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.ring-txt {
+  fill: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.gov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.65rem;
+}
+.gov-card {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--rim);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 2%, var(--paper));
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.gov-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.84rem;
+}
+.gov-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rim);
+  font-size: 0.82rem;
+}
+.gov-split > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+@media (max-width: 740px) {
+  .compute-visuals,
+  .gov-split {
+    grid-template-columns: 1fr;
+  }
+  .hbar-row {
+    grid-template-columns: 88px 1fr 90px;
+  }
+  .tel-gov {
+    margin-left: 0;
+  }
+}
