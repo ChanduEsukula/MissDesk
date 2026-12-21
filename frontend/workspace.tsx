@@ -137,6 +137,21 @@ function CardActions({ trace, children }: { trace?: Data; children: ReactNode })
   );
 }
 
+// Add visual breaks to long, unstructured replies without changing copied text.
+function readingParagraphs(line: string) {
+  if (/[*`\[\]]/.test(line) || !Intl.Segmenter) return [line];
+  const paragraphs: string[] = [];
+  let current = "";
+  for (const { segment } of new Intl.Segmenter("en", { granularity: "sentence" }).segment(line)) {
+    if (current.length >= 120 && !/(?:\bSt|\bDr|\bMr|\bMs|\bMrs|\b[A-Z]|[ap]\.m)\.\s*$/i.test(current)) {
+      paragraphs.push(current);
+      current = "";
+    }
+    current += segment;
+  }
+  return [...paragraphs, current];
+}
+
 function RichMessage({ text }: { text: string }) {
   // Models sometimes omit blank lines around a list.
   const blocks: { isList: boolean; lines: string[] }[] = [];
@@ -147,6 +162,13 @@ function RichMessage({ text }: { text: string }) {
       continue;
     }
     const isList = /^[-*•]\s+/.test(line);
+    if (!isList && line.length >= 340) {
+      for (const paragraph of readingParagraphs(line)) {
+        blocks.push({ isList: false, lines: [paragraph] });
+      }
+      current = undefined;
+      continue;
+    }
     if (current?.isList !== isList) {
       current = { isList, lines: [] };
       blocks.push(current);
@@ -981,40 +1003,43 @@ function Session({
                         )}
                         <RichMessage text={m.content} />
                         {meta.citations?.length > 0 && (
-                          <div className="cite-grid">
-                            {meta.citations.map((c: Data, j: number) => {
-                              const badge =
-                                c.document_id === "bls-ooh-live"
-                                  ? "BLS"
-                                  : c.document_id === "ust-live-web-mcp"
-                                    ? "Live"
-                                    : "PDF";
-                              return (
-                                <button
-                                  type="button"
-                                  className="cite"
-                                  key={j}
-                                  title={[c.human_label || c.title, c.excerpt].filter(Boolean).join("\n")}
-                                  onClick={() =>
-                                    show({
-                                      sources: meta.citations,
-                                      index: j,
-                                      retrieval: meta.retrieval_mode,
-                                    })
-                                  }
-                                >
-                                  <div className="cite-head">
-                                    <b className="cite-badge">{badge}</b>
-                                    <em className="cite-title">
-                                      [{j + 1}]{" "}
-                                      {(c.human_label ||
-                                        `${c.title} · Page ${c.page_start}`).replace(/\s+/g, " ").trim()}
-                                    </em>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
+                          <section className="sources">
+                            <h3>Sources</h3>
+                            <div className="cite-grid">
+                              {meta.citations.map((c: Data, j: number) => {
+                                const badge =
+                                  c.document_id === "bls-ooh-live"
+                                    ? "BLS"
+                                    : c.document_id === "ust-live-web-mcp"
+                                      ? "Live"
+                                      : "PDF";
+                                return (
+                                  <button
+                                    type="button"
+                                    className="cite"
+                                    key={j}
+                                    title={[c.human_label || c.title, c.excerpt].filter(Boolean).join("\n")}
+                                    onClick={() =>
+                                      show({
+                                        sources: meta.citations,
+                                        index: j,
+                                        retrieval: meta.retrieval_mode,
+                                      })
+                                    }
+                                  >
+                                    <div className="cite-head">
+                                      <b className="cite-badge">{badge}</b>
+                                      <em className="cite-title">
+                                        [{j + 1}]{" "}
+                                        {(c.human_label ||
+                                          `${c.title} · Page ${c.page_start}`).replace(/\s+/g, " ").trim()}
+                                      </em>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </section>
                         )}
                         {meta.followup_chips?.length > 0 && (
                           <div className="followup-chips" aria-label="Suggested next questions">
@@ -1038,12 +1063,12 @@ function Session({
                               <strong>
                                 {meta.recommended_department.department_name}
                               </strong>
-                              {meta.recommended_department.official_email
-                                ? ` · ${meta.recommended_department.official_email}`
-                                : ""}
-                              {meta.recommended_department.official_phone
-                                ? ` · ${meta.recommended_department.official_phone}`
-                                : ""}
+                              {meta.recommended_department.official_email && (
+                                <span>{meta.recommended_department.official_email}</span>
+                              )}
+                              {meta.recommended_department.official_phone && (
+                                <span>{meta.recommended_department.official_phone}</span>
+                              )}
                             </span>
                           </div>
                         )}
@@ -1100,7 +1125,7 @@ function Session({
                               )
                             }
                           >
-                            Prepare handoff summary
+                            <FileText /> Prepare handoff summary
                           </button>
                           <button
                             className="plain"
@@ -1127,10 +1152,10 @@ function Session({
                 {(inquiries.email_drafts?.length > 0 ||
                   inquiries.escalation_cases?.length > 0 ||
                   inquiries.salesforce_leads?.length > 0) && (
-                  <section className="panel" style={{ marginTop: "1rem" }}>
+                  <section className="panel inquiries">
                     <label>Student Inquiry History</label>
                     {inquiries.salesforce_leads?.map((ld: Data) => (
-                      <div key={ld.lead_id} className="row" style={{ justifyContent: "space-between", padding: "0.4rem 0" }}>
+                      <div key={ld.lead_id} className="row">
                         <span>
                           <strong>Salesforce CRM Lead · {ld.lead_id}</strong> · {ld.intended_program}
                           <br />
@@ -1142,7 +1167,7 @@ function Session({
                       </div>
                     ))}
                     {inquiries.email_drafts?.map((d: Data) => (
-                      <div key={d.draft_id} className="row" style={{ justifyContent: "space-between", padding: "0.4rem 0" }}>
+                      <div key={d.draft_id} className="row">
                         <span>
                           <strong>{d.department_name}</strong> · {d.subject}
                           <br />
@@ -1160,7 +1185,7 @@ function Session({
                       </div>
                     ))}
                     {inquiries.escalation_cases?.map((c: Data) => (
-                      <div key={c.case_id} className="row" style={{ justifyContent: "space-between", padding: "0.4rem 0" }}>
+                      <div key={c.case_id} className="row">
                         <span>
                           <strong>Handoff · {c.department_name}</strong> · {c.student_question}
                           <br />
@@ -1373,32 +1398,38 @@ function Session({
                     / {context?.period || "Any period"}
                   </p>
                 </article>
-                <h2>Appearance</h2>
-                <div className="row">
-                  {["system", "light", "dark"].map((t) => (
-                    <button
-                      key={t}
-                      className={theme === t ? "selected" : ""}
-                      onClick={() => change(t)}
-                    >
-                      {t}
-                    </button>
-                  ))}
+                <div className="settings-grid">
+                  <section className="panel">
+                    <h2>Appearance</h2>
+                    <div className="row">
+                      {["system", "light", "dark"].map((t) => (
+                        <button
+                          key={t}
+                          className={theme === t ? "selected" : ""}
+                          onClick={() => change(t)}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                  <section className="panel">
+                    <h2>Connections</h2>
+                    <p>
+                      {status.llm_model} ·{" "}
+                      {status.llm_healthy ? "Connected" : "Unavailable"}
+                    </p>
+                    <p>
+                      {status.google?.calendar_label} · {status.google?.gmail_label}
+                    </p>
+                    <p>
+                      {status.rag?.embedding_model} ·{" "}
+                      {status.rag?.vector_healthy
+                        ? "Vector index ready"
+                        : "Vector index unavailable"}
+                    </p>
+                  </section>
                 </div>
-                <h2>Connections</h2>
-                <p>
-                  {status.llm_model} ·{" "}
-                  {status.llm_healthy ? "Connected" : "Unavailable"}
-                </p>
-                <p>
-                  {status.google?.calendar_label} · {status.google?.gmail_label}
-                </p>
-                <p>
-                  {status.rag?.embedding_model} ·{" "}
-                  {status.rag?.vector_healthy
-                    ? "Vector index ready"
-                    : "Vector index unavailable"}
-                </p>
               </>
             )}
           </div>
@@ -1822,7 +1853,7 @@ function Session({
           title="Human Handoff Summary"
           close={() => setHandoff(null)}
         >
-          <div style={{ display: "grid", gap: "0.6rem" }}>
+          <div className="handoff">
             <label>
               Recommended office · {handoff.department?.department_name || handoff.department_name}
             </label>

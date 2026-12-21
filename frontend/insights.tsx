@@ -71,7 +71,7 @@ export function Knowledge({ kb, assist }: Data) {
               const pct = Math.max(4, Math.round((s.count / maxCnt) * 100));
               return (
                 <div className="hbar-row" key={s.subdomain}>
-                  <span className="hbar-label">{s.subdomain.replace(".stthomas.edu", "")}</span>
+                  <span className="hbar-label" title={s.subdomain}>{s.subdomain.replace(".stthomas.edu", "")}</span>
                   <div className="hbar-track">
                     <div className="hbar-fill" style={{ width: `${pct}%` }} />
                   </div>
@@ -194,7 +194,7 @@ export function Governance({ status, data, audit, proposal, refresh }: Data) {
             "Est. Compute Cost": `$${Number(cs.estimated_total_cost_usd || 0).toFixed(4)}`,
           }}
         />
-        <div className="row">
+        <div className="row filters">
           <input
             aria-label="Search events"
             value={q}
@@ -218,7 +218,7 @@ export function Governance({ status, data, audit, proposal, refresh }: Data) {
         {list.map((a, i) => (
           <details key={i}>
             <summary>
-              {a.event_type} · {a.tool_name || a.actor}
+              <span>{a.event_type} · {a.tool_name || a.actor}</span>
               <span className="tag">{a.decision}</span>
             </summary>
             {date(a.timestamp)} · {a.actor} ·{" "}
@@ -392,6 +392,15 @@ export function Governance({ status, data, audit, proposal, refresh }: Data) {
     </>
   );
 }
+const pipelineStages = [
+  { x: 10, w: 112, t: "Memory & Guard", sub: "Auth · Isolation" },
+  { x: 146, w: 120, t: "LLMTurnPlan", sub: "Typo · Continuity" },
+  { x: 290, w: 170, t: "4-Source Adaptive Tools", sub: "SQLite · RAG · 9-Sub MCP · BLS" },
+  { x: 484, w: 120, t: "Corrective Loop", sub: "Round 2 Unvisited" },
+  { x: 628, w: 110, t: "Governance Gate", sub: "SHA-256 · Grounding" },
+  { x: 754, w: 58, t: "Reply", sub: "Trace" },
+];
+
 export function Trace({
   runs,
   compute,
@@ -494,43 +503,46 @@ export function Trace({
           <h3>Live Adaptive &amp; Corrective Agentic Pipeline</h3>
           <small>LangGraph + 4-Source Retrieval</small>
         </div>
-        <svg viewBox="0 0 820 118" className="arch-svg" aria-label="MissDesk Agentic RAG Architecture">
-          <defs>
-            <marker id="pipeArrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-              <path d="M0 0L6 3L0 6" fill="currentColor" />
-            </marker>
-          </defs>
-          {[
-            { x: 10, w: 112, t: "Memory & Guard", sub: "Auth · Isolation" },
-            { x: 146, w: 120, t: "LLMTurnPlan", sub: "Typo · Continuity" },
-            { x: 290, w: 170, t: "4-Source Adaptive Tools", sub: "SQLite · RAG · 9-Sub MCP · BLS" },
-            { x: 484, w: 120, t: "Corrective Loop", sub: "Round 2 Unvisited" },
-            { x: 628, w: 110, t: "Governance Gate", sub: "SHA-256 · Grounding" },
-            { x: 754, w: 58, t: "Reply", sub: "Trace" },
-          ].map((b, idx, arr) => (
-            <g key={b.t}>
-              <rect x={b.x} y="24" width={b.w} height="62" rx="12" className="arch-node" />
-              <text x={b.x + b.w / 2} y="51" textAnchor="middle" className="arch-title">
-                {b.t}
-              </text>
-              <text x={b.x + b.w / 2} y="69" textAnchor="middle" className="arch-sub">
-                {b.sub}
-              </text>
-              {idx < arr.length - 1 && (
-                <line
-                  x1={b.x + b.w}
-                  y1="55"
-                  x2={arr[idx + 1].x - 2}
-                  y2="55"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  markerEnd="url(#pipeArrow)"
-                  opacity="0.65"
-                />
-              )}
-            </g>
-          ))}
-        </svg>
+        <div className="pipeline">
+          <svg viewBox="0 0 820 118" className="arch-svg" aria-label="MissDesk Agentic RAG Architecture">
+            <defs>
+              <marker id="pipeArrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                <path d="M0 0L6 3L0 6" fill="currentColor" />
+              </marker>
+            </defs>
+            {pipelineStages.map((b, idx, arr) => (
+              <g key={b.t}>
+                <rect x={b.x} y="24" width={b.w} height="62" rx="12" className="arch-node" />
+                <text x={b.x + b.w / 2} y="51" textAnchor="middle" className="arch-title">
+                  {b.t}
+                </text>
+                <text x={b.x + b.w / 2} y="69" textAnchor="middle" className="arch-sub">
+                  {b.sub}
+                </text>
+                {idx < arr.length - 1 && (
+                  <line
+                    x1={b.x + b.w}
+                    y1="55"
+                    x2={arr[idx + 1].x - 2}
+                    y2="55"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    markerEnd="url(#pipeArrow)"
+                    opacity="0.65"
+                  />
+                )}
+              </g>
+            ))}
+          </svg>
+          <ol aria-label="Pipeline stages">
+            {pipelineStages.map((stage) => (
+              <li key={stage.t}>
+                <strong>{stage.t}</strong>
+                <small>{stage.sub}</small>
+              </li>
+            ))}
+          </ol>
+        </div>
       </article>
       {run ? (
         <>
@@ -791,7 +803,7 @@ export function Lab({ report }: Data) {
         <div className="hbar-list">
           {(search?.methods || []).map((m: Data) => (
             <div className="hbar-row" key={m.mode}>
-              <span className="hbar-label">{m.mode}</span>
+              <span className="hbar-label" title={m.mode}>{m.mode}</span>
               <div className="hbar-track">
                 <div className="hbar-fill" style={{ width: `${Math.min(100, m.recall_at_5_pct || 0)}%` }} />
               </div>
