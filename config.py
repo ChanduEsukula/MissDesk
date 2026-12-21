@@ -54,8 +54,10 @@ MAX_TOOL_RETRIES = 2
 OFFER_TTL_SECONDS = int(os.getenv("MISSDESK_OFFER_TTL", "600"))
 
 # Google OAuth & integration mode.
-# Default is "test" so development/demos never touch external accounts without explicit authorization.
+# Default is Test Mode so development/demos never touch external accounts without explicit authorization.
 INTEGRATION_MODE = os.getenv("MISSDESK_MODE", "test").strip().lower()
+TEST_MODE = os.getenv("TEST_MODE", "false" if INTEGRATION_MODE == "live" else "true").strip().lower() != "false"
+DEMO_SAFE_RECIPIENT_EMAIL = os.getenv("DEMO_SAFE_RECIPIENT_EMAIL", "").strip().lower()
 GOOGLE_CREDENTIALS_PATH = Path(
     os.getenv("GOOGLE_CREDENTIALS_PATH", Path.home() / ".config" / "missdesk" / "credentials.json")
 ).expanduser()

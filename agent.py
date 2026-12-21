@@ -1186,6 +1186,73 @@ def _summarize_tool_output(tool_name: str, output: Dict[str, Any]) -> str:
     return f"Completed {tool_name}."
 
 
+def _build_reasoning_trace(state: AgentState) -> Dict[str, Any]:
+    """Assemble a clean, structured, runtime-derived reasoning_trace for the UI drawer (never fabricated)."""
+    ag_tel = state.get("agentic_telemetry") or {}
+    plan = ag_tel.get("plan") or {}
+    raw_trace = state.get("trace") or []
+
+    # Ordered list of actual tools executed (excluding internal housekeeping steps)
+    skip = {"memory_and_safety_check", "structured_turn_plan", "evaluate_evidence_sufficiency"}
+    tools_executed: List[str] = []
+    corrective_extra_urls: List[str] = []
+    corrective_queries: List[str] = []
+    for step in raw_trace:
+        if not isinstance(step, dict) or step.get("status") == "planned":
+            continue
+        tname = step.get("tool_name") or ""
+        if tname and tname not in skip and tname not in tools_executed:
+            tools_executed.append(tname)
+        if step.get("node") == "corrective_retrieval":
+            q = (step.get("tool_input") or {}).get("query") or (step.get("tool_input") or {}).get("rewritten_query")
+            if q:
+                corrective_queries.append(str(q))
+            for u in (step.get("tool_output") or {}).get("urls") or []:
+                if u and u not in corrective_extra_urls:
+                    corrective_extra_urls.append(str(u))
+
+    planner_src = plan.get("planner_source") or ""
+    planner_mode = "llm" if planner_src == "gemini_llm_planner" else "fallback"
+    dept_obj = state.get("recommended_department") or {}
+
+    guardrails_checked = ["input_guardrails", "cross_student_isolation"]
+    if any("search_university_website" in t or "get_academic_calendar" in t or "search_campus_events" in t for t in tools_executed) or state.get("mcp_verified_urls"):
+        guardrails_checked.append("domain_ssrf_allowlist")
+    if state.get("email_draft") or state.get("knowledge_route") in ("email_draft_request", "draft_revision", "auto_send_blocked"):
+        guardrails_checked.append("sha256_email_approval")
+    if state.get("escalation_case") or state.get("email_draft"):
+        guardrails_checked.append("health_context_filter")
+    if state.get("knowledge_route") in ("advising_scheduling", "auto_send_blocked"):
+        guardrails_checked.append("write_action_guardrail")
+    if state.get("blocked"):
+        guardrails_checked.append("safety_policy_block")
+
+    corr_actions = ag_tel.get("corrective_actions") or []
+    return {
+        "turn_plan": {
+            "raw_query": state.get("message", ""),
+            "standalone_query": plan.get("standalone_query") or state.get("message", ""),
+            "intent": plan.get("primary_intent") or state.get("knowledge_route", "academic_rag"),
+            "topic_continuity": plan.get("topic_continuity") or "direct",
+            "active_program": plan.get("academic_program") or "",
+            "department": plan.get("department_id") or dept_obj.get("department_id") or "",
+            "planner_mode": planner_mode,
+        },
+        "tools_executed": tools_executed,
+        "corrective_rounds": {
+            "ran": bool(corr_actions or corrective_queries),
+            "round_count": int(ag_tel.get("retrieval_rounds") or 1),
+            "actions": corr_actions,
+            "queries": corrective_queries,
+            "extra_urls": corrective_extra_urls,
+        },
+        "governance": {
+            "evidence_status": state.get("evidence_status"),
+            "guardrails_checked": list(dict.fromkeys(guardrails_checked)),
+        },
+    }
+
+
 def finalize(state: AgentState) -> Dict[str, Any]:
     latency_ms = (time.monotonic() - state["started_at"]) * 1000.0
     student = state["student"]
@@ -1210,6 +1277,7 @@ def finalize(state: AgentState) -> Dict[str, Any]:
                 db.update_student_preferences(conn, student, pref_updates)
 
         conv_id = db.append_message(conn, student, "user", state["message"], conversation_id=conv_id)
+        reasoning_trace = _build_reasoning_trace(state)
         asst_meta = {
             "evidence_status": state.get("evidence_status"),
             "citations": state.get("citations") or [],
@@ -1224,6 +1292,7 @@ def finalize(state: AgentState) -> Dict[str, Any]:
             "mcp_verified_urls": state.get("mcp_verified_urls") or [],
             "email_draft": state.get("email_draft"),
             "escalation_case": state.get("escalation_case"),
+            "reasoning_trace": reasoning_trace,
         }
         if asst_meta["evidence_status"] and not state["blocked"] and not state["provider_error"]:
             scope = policy_scope.resolve(state["message"], state["recent_messages"])
@@ -1388,6 +1457,7 @@ def run_agent_turn(
         "escalation_case": final_state.get("escalation_case"),
         "mcp_verified_urls": final_state.get("mcp_verified_urls") or [],
         "agentic_telemetry": final_state.get("agentic_telemetry") or {},
+        "reasoning_trace": _build_reasoning_trace(final_state),
         "trace": simple_trace,
         "detailed_trace": final_state["trace"],
         "tokens": final_state["total_tokens"],

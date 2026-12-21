@@ -616,7 +616,12 @@ def send_approved_email(
         if google_client.google_client.simulate_email_failure:
             raise google_client.ProviderError("Email provider temporarily unavailable (simulated failure).")
 
-        if not google_client.google_client.is_live_ready():
+        use_live_gmail = (not config.TEST_MODE) and google_client.google_client.is_live_ready()
+        actual_recipient = d["to_email"]
+        actual_subject = d["subject"]
+        demo_redirected = False
+
+        if not use_live_gmail:
             msg_id = f"test-inquiry-{uuid.uuid4().hex[:10]}"
             provider = "test_local"
             final_status = "simulated_test_mode"
@@ -633,20 +638,25 @@ def send_approved_email(
                 }
             )
         else:
-            # Authorized live Gmail send (only when MISSDESK_MODE=live + OAuth token present)
+            # Authorized live Gmail send (only when TEST_MODE=false + OAuth token present).
+            # If DEMO_SAFE_RECIPIENT_EMAIL is set, redirect ONLY to that personal/demo inbox so no real UST office is ever emailed!
+            if config.DEMO_SAFE_RECIPIENT_EMAIL:
+                actual_recipient = config.DEMO_SAFE_RECIPIENT_EMAIL
+                actual_subject = f"[MissDesk Live Demo — Intended Office: {d['to_email']}] {d['subject']}"
+                demo_redirected = True
             import base64
             import email.message
 
             msg = email.message.EmailMessage()
-            msg["To"] = d["to_email"]
+            msg["To"] = actual_recipient
             msg["Reply-To"] = d["reply_to"]
-            msg["Subject"] = d["subject"]
+            msg["Subject"] = actual_subject
             msg.set_content(d["body"])
             raw_b64 = base64.urlsafe_b64encode(msg.as_bytes()).decode("utf-8")
             svc = google_client.google_client._gmail_service()
             sent = svc.users().messages().send(userId="me", body={"raw": raw_b64}).execute()
             msg_id = sent.get("id", f"gmail-{uuid.uuid4().hex[:8]}")
-            provider = "gmail_live"
+            provider = "gmail_live_demo_redirect" if demo_redirected else "gmail_live"
             final_status = "sent"
 
         now = time.time()
@@ -671,6 +681,8 @@ def send_approved_email(
                 {
                     "draft_id": draft_id,
                     "to_email": d["to_email"],
+                    "actual_recipient": actual_recipient,
+                    "demo_redirected": demo_redirected,
                     "department": d["department_name"],
                     "status": final_status,
                     "provider": provider,
@@ -681,6 +693,8 @@ def send_approved_email(
             "draft_id": draft_id,
             "status": final_status,
             "to_email": d["to_email"],
+            "actual_recipient": actual_recipient,
+            "demo_redirected": demo_redirected,
             "department_name": d["department_name"],
             "subject": d["subject"],
             "message_id": msg_id,
@@ -690,7 +704,11 @@ def send_approved_email(
             "message": (
                 f"Email simulated in Test Mode to {d['department_name']} ({d['to_email']}). No live external email was sent."
                 if final_status == "simulated_test_mode"
-                else f"Email accepted by Gmail for {d['department_name']} ({d['to_email']})."
+                else (
+                    f"Sent via Gmail (ID: {msg_id}) to safe demo inbox ({actual_recipient}) — intended office: {d['to_email']}."
+                    if demo_redirected
+                    else f"Sent via Gmail (ID: {msg_id}) to {d['department_name']} ({d['to_email']})."
+                )
             ),
         }
     except Exception as exc:

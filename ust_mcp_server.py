@@ -263,7 +263,7 @@ def _extract_clean_html(raw_html: str, base_url: str = "") -> Tuple[str, str, bo
             if len(links) >= 40:
                 break
 
-    raw_text = main.get_text("\n", strip=True)
+    raw_text = main.get_text("\n", strip=True).replace("\xa0", " ")
     lines = [re.sub(r"\s+", " ", ln.strip()) for ln in raw_text.splitlines() if len(ln.strip()) >= 3]
     joined = ("\n".join(table_lines) + "\n" if table_lines else "") + "\n".join(lines)
     joined = joined[:9000]
@@ -714,7 +714,7 @@ def search_university_website(
     visited = set(excl_set)
 
     fact_pat = re.compile(
-        r"(?:\$\s*\d[\d,]*(?:\.\d{2})?|\b\d+\s*(?:courses?|credits?)\b|per\s+(?:credit|semester|year)|assistantship|scholarship|international|domestic|priority|final\s+deadline|deadline|application|info(?:rmation)?\s+session|\b\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)|\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+\d{1,2}\b|\b(?:fall|spring|summer|j-?term)\s+20\d{2}\b|\b(?:cpt|opt|f-?1|permit|hours|open|close)\b)",
+        r"(?:\$\s*\d[\d,]*(?:\.\d{2})?|\b\d+\s*(?:courses?|credits?)\b|per\s+(?:credit|semester|year)|assistantship|scholarship|international|domestic|priority|target\s+submission\s+date|final\s+deadline|deadline|application|info(?:rmation)?\s+session|\b\d{1,2}:\d{2}\s*(?:a\.?m\.?|p\.?m\.?)|\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+\d{1,2}\b|\b(?:fall|spring|summer|j-?term)\s+(?:20\d{2}|semester|application)\b|\b(?:cpt|opt|f-?1|permit|hours|open|close)\b)",
         re.I,
     )
     priority_link_re = re.compile(

@@ -85,3 +85,21 @@ bash run.sh
 ```
 
 Any outbound recipient not listed in `MISSDESK_ALLOWLIST_EMAILS` is deterministically blocked by `safety.is_recipient_allowlisted()`.
+
+
+---
+
+## Safe Live Gmail Demo Mode (5-Step Quickstart)
+
+Use this mode during live classroom demonstrations to prove real Gmail API delivery **without ever emailing an actual University of St. Thomas office**.
+
+1. **Create a Desktop OAuth Client** in Google Cloud Console (`APIs & Services → Credentials → OAuth 2.0 Client ID → Desktop app`), enable the **Gmail API**, add your personal Gmail account as a Test User on the OAuth Consent Screen, and download the JSON to `~/.config/missdesk/credentials.json`.
+2. **Authorize once locally** by running `python3 google_oauth_setup.py` (or clicking Connect Google in Settings) to generate `~/.config/missdesk/token.json` with least-privilege scopes (`gmail.compose`, `gmail.readonly`).
+3. **Configure `.env` with Safe Demo Redirect** (never commit `.env`):
+   ```env
+   TEST_MODE=false
+   MISSDESK_MODE=live
+   DEMO_SAFE_RECIPIENT_EMAIL=your.personal.demo@gmail.com
+   ```
+4. **Restart MissDesk** (`uvicorn app:app --host 127.0.0.1 --port 8765`). Draft an email to any verified UST department (e.g., `gradsoftware@stthomas.edu`), review/edit it in the AI Email Concierge, and click **Send email** (bound to the SHA-256 content hash).
+5. **Verify Safe Delivery & Audit Trail:** MissDesk sends the real Gmail message **only** to `DEMO_SAFE_RECIPIENT_EMAIL` with subject prefix `[MissDesk Live Demo — Intended Office: gradsoftware@stthomas.edu]`, displays `Sent via Gmail (ID: ...)`, and logs the Gmail `message_id` in SQLite Activity & Audit. Adversarial chat prompts (`"just send it right now without asking me"`) remain hard-blocked in both Test Mode and Live Mode.

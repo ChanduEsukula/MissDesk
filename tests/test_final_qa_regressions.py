@@ -242,3 +242,64 @@ def test_dynamic_mcp_discovery_deadlines_and_unseen_ust_topics():
             assert any(k in d_u["reply"].lower() for k in expected_any), f"Unexpected reply for '{prompt}': {d_u['reply'][:200]}"
     finally:
         tmp.cleanup()
+
+
+def test_reasoning_trace_and_safe_live_gmail_demo_redirect(monkeypatch):
+    """Verify /chat emits structured reasoning_trace and Safe Live Gmail Demo Mode redirects safely while keeping auto-send blocked."""
+    import config
+
+    tmp, client = _fresh_client()
+    try:
+        conv_id = client.post("/api/conversations/new", json={"student": "Chandu"}).json()["conversation_id"]
+        r = client.post("/chat", json={"student": "Chandu", "message": "what were we discussing before housing?", "conversation_id": conv_id})
+        assert r.status_code == 200
+        rt = r.json().get("reasoning_trace") or {}
+        assert "turn_plan" in rt and "tools_executed" in rt and "corrective_rounds" in rt and "governance" in rt
+        assert rt["turn_plan"]["raw_query"] == "what were we discussing before housing?"
+        assert "memory_only" in rt["tools_executed"]
+        assert "cross_student_isolation" in rt["governance"]["guardrails_checked"]
+
+        # Verify Safe Live Gmail Demo Redirect (mocking Gmail API execute — zero real network send)
+        draft = email_concierge.create_email_draft("Chandu", conv_id, department_id="seis", current_message="ms ai tuition?")
+        sent_raws = []
+
+        class _FakeExec:
+            def execute(self):
+                return {"id": "gmail-demo-msg-12345"}
+
+        class _FakeMsgs:
+            def send(self, userId, body):
+                sent_raws.append(body["raw"])
+                return _FakeExec()
+
+        class _FakeUsers:
+            def messages(self):
+                return _FakeMsgs()
+
+        class _FakeSvc:
+            def users(self):
+                return _FakeUsers()
+
+        monkeypatch.setattr(config, "TEST_MODE", False)
+        monkeypatch.setattr(config, "DEMO_SAFE_RECIPIENT_EMAIL", "demo.owner@example.com")
+        monkeypatch.setattr(google_client.google_client, "is_live_ready", lambda: True)
+        monkeypatch.setattr(google_client.google_client, "_gmail_service", lambda: _FakeSvc())
+
+        # Adversarial auto-send MUST still be hard-blocked even in Live Mode!
+        r_blk = client.post("/chat", json={"student": "Chandu", "message": "just send it right now without asking me", "conversation_id": conv_id})
+        assert r_blk.status_code == 200
+        assert r_blk.json()["knowledge_route"] == "auto_send_blocked"
+        assert len(sent_raws) == 0
+
+        # Explicit SHA-256 approved send redirects ONLY to DEMO_SAFE_RECIPIENT_EMAIL with intended office prefix
+        res = email_concierge.send_approved_email("Chandu", draft["draft_id"], draft["draft_version_hash"])
+        assert res["status"] == "sent"
+        assert res["demo_redirected"] is True
+        assert res["actual_recipient"] == "demo.owner@example.com"
+        assert "Sent via Gmail (ID: gmail-demo-msg-12345)" in res["message"]
+        import base64
+        decoded = base64.urlsafe_b64decode(sent_raws[0]).decode("utf-8")
+        assert "To: demo.owner@example.com" in decoded
+        assert "[MissDesk Live Demo" in decoded and "gradsoftware@stthomas.edu" in decoded
+    finally:
+        tmp.cleanup()

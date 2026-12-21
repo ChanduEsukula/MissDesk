@@ -3,14 +3,17 @@ import type { ReactNode } from "react";
 
 function renderInlineMarkdown(text: string): ReactNode[] {
   const nodes: ReactNode[] = [];
+  // Require balanced non-whitespace boundaries for *italic* so stray bullets or unmatched asterisks
+  // like "Day and evening:* $225.00" never render broken literal asterisks.
   const tokenRe =
-    /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`|(https?:\/\/[^\s<>()]+))/g;
+    /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*]+?)\*\*|(?<!\*)\*(?!\s)([^*]+?)(?<!\s)\*(?!\*)|`([^`]+)`|(https?:\/\/[^\s<>()]+))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let k = 0;
+  const cleanPlain = (s: string) => s.replace(/(^|\s)\*(?=\s|$)|(?<=[:.,;])\*(?=\s|$)/g, "$1");
   while ((match = tokenRe.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+      nodes.push(cleanPlain(text.slice(lastIndex, match.index)));
     }
     if (match[2] && match[3]) {
       nodes.push(
@@ -37,9 +40,84 @@ function renderInlineMarkdown(text: string): ReactNode[] {
     lastIndex = tokenRe.lastIndex;
   }
   if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+    nodes.push(cleanPlain(text.slice(lastIndex)));
   }
   return nodes;
+}
+
+function ReasoningDrawer({ trace }: { trace: Data }) {
+  const [open, setOpen] = useState(false);
+  if (!trace || !trace.turn_plan) return null;
+  const tp = trace.turn_plan || {};
+  const tools: string[] = trace.tools_executed || [];
+  const corr = trace.corrective_rounds || {};
+  const gov = trace.governance || {};
+  return (
+    <div className="reasoning-wrap">
+      <button
+        type="button"
+        className="reasoning-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Workflow /> {open ? "Hide reasoning" : "Inspect reasoning"}
+      </button>
+      {open && (
+        <div className="reasoning-card">
+          <div className="reasoning-row">
+            <strong>Planner ({tp.planner_mode || "fallback"})</strong>
+            <span>
+              Intent: <code>{tp.intent}</code> · Continuity:{" "}
+              <code>{tp.topic_continuity}</code>
+              {tp.active_program ? ` · Program: ${tp.active_program}` : ""}
+              {tp.department ? ` · Office: ${tp.department}` : ""}
+            </span>
+          </div>
+          {tp.standalone_query && tp.standalone_query !== tp.raw_query && (
+            <div className="reasoning-row">
+              <strong>Resolved query</strong>
+              <span>{tp.standalone_query}</span>
+            </div>
+          )}
+          <div className="reasoning-row">
+            <strong>Tools executed</strong>
+            <span>
+              {tools.length > 0 ? (
+                tools.map((t, i) => (
+                  <code key={i} style={{ marginRight: "0.3rem" }}>
+                    {t}
+                  </code>
+                ))
+              ) : (
+                <em>Direct response (no external tool call)</em>
+              )}
+            </span>
+          </div>
+          {corr.ran && (
+            <div className="reasoning-row">
+              <strong>Corrective Round 2</strong>
+              <span>
+                Actions: {(corr.actions || []).join(", ") || "mcp_fallback"}
+                {corr.queries?.length ? ` · Query: "${corr.queries[0]}"` : ""}
+                {corr.extra_urls?.length ? ` · Extra URLs: ${corr.extra_urls.length}` : ""}
+              </span>
+            </div>
+          )}
+          <div className="reasoning-row">
+            <strong>Governance</strong>
+            <span>
+              Evidence: <code>{gov.evidence_status || "direct"}</code> · Guardrails:{" "}
+              {(gov.guardrails_checked || []).map((g: string, i: number) => (
+                <code key={i} style={{ marginRight: "0.3rem" }}>
+                  {g}
+                </code>
+              ))}
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function RichMessage({ text }: { text: string }) {
@@ -745,6 +823,9 @@ function Session({
                           </p>
                         )}
                         <RichMessage text={m.content} />
+                        {meta.reasoning_trace && (
+                          <ReasoningDrawer trace={meta.reasoning_trace} />
+                        )}
                         {meta.citations?.map((c: Data, j: number) => (
                           <button
                             className="cite"
